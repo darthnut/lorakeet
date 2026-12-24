@@ -6,6 +6,11 @@ are on the [releases page](https://github.com/darthnut/lorakeet/releases). Your 
 
 Updates never remove or rewrite data you've logged. See "Updating" in the README.
 
+## Unreleased
+
+- MeshCore control packets (payload type 11, used for node discovery) are named CONTROL instead of TYPE11, and packet
+  anatomy no longer describes them as encrypted addressed packets.
+
 ## 0.5.5 (2026-11-26)
 
 **Security**

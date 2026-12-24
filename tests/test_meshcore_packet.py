@@ -33,6 +33,11 @@ def test_wider_hops_and_region_scoped_floods():
     assert mp.parse(frame(2, 2, hops=("a100",), per_hop=2))["hops"] == ["a100"]
 
 
+def test_a_control_packet_has_its_name():
+    p = mp.parse(frame(2, 11, payload=b"\x80\x04\x01\x02\x03\x04"))    # a node discovery request, zero hops
+    assert p["payloadType"] == 11 and p["payloadName"] == "CONTROL" and p["hops"] == []
+
+
 def test_malformed_frames_are_rejected():
     assert mp.parse(b"") is None and mp.parse("zz") is None
     assert mp.parse(bytes([1 | 5 << 2, 0xC1, 0xAA]) + b"x") is None    # 4 bytes per hop is reserved
