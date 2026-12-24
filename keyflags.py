@@ -14,12 +14,11 @@ that regenerates its key loses its badge on its own.
 import base64
 import hashlib
 import sqlite3
-import threading
-import time
 from collections import defaultdict
 
 import nodeids
 import weak_keys
+from keptcache import KeptCache
 
 CACHE_S = 120
 
@@ -30,8 +29,7 @@ WEAK_SHARED_WHY = ("The key is on Meshtastic's list of known weak keys. Some rad
                    "direct messages and impersonate them; updating the firmware and regenerating the key on each "
                    "radio fixes it.")
 
-_lock = threading.Lock()
-_cache = {}  # db path -> (computed_at, flags)
+_cache = KeptCache("key warnings", lambda p: compute(p), dict, CACHE_S)
 
 
 def key_bytes(b64):
@@ -83,19 +81,8 @@ def compute(db_path):
 
 
 def flags(db_path):
-    """node -> flag for every flagged radio (cached CACHE_S; {} if the database can't be read yet)."""
-    key = str(db_path)
-    with _lock:
-        hit = _cache.get(key)
-        if hit and time.time() - hit[0] < CACHE_S:
-            return hit[1]
-    try:
-        f = compute(db_path)
-    except sqlite3.Error:
-        f = {}
-    with _lock:
-        _cache[key] = (time.time(), f)
-    return f
+    """node -> flag for every flagged radio (refreshed every CACHE_S; {} if the database can't be read yet)."""
+    return _cache.get(db_path)
 
 
 def text(flag, name_of=lambda n: n):

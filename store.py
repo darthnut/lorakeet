@@ -41,6 +41,17 @@ FIELD_NOTES = [
                               "transportMechanism TRANSPORT_LORA = over the air; no transportMechanism and no "
                               "rxSnr/rxRssi = 'local', a report the radio sent the dashboard itself (e.g. a "
                               "MAX_RETRANSMIT NAK from our radio to our radio); no raw = unknown."),
+    ("packets", "ts", "When the logger (this server, or a phone/Pi station) got the packet from its radio, not when the "
+                      "radio heard it. Usually the same second, but a radio holds what it hears while no client is "
+                      "connected and hands it over in a burst on reconnect (a phone station out of Bluetooth range: "
+                      "hours late). raw.rxTime is the radio's own reception time, by the RADIO's clock, which can be "
+                      "wrong (one desk radio ran months behind for six weeks). The analyses place late packets at the "
+                      "time they were heard (derived.db `late`, clock offset taken out); this column is never changed."),
+    ("packets", "(stored copies)", "Firmware 2.8 radios hand a newly connected phone the last packet they kept from "
+                                   "each radio: an old rxTime, no rxRssi, a NEW packet id, resent at every connect. They "
+                                   "are logged like any packet (and the telemetry/positions they carry, with the same "
+                                   "ts) but were not heard then; the analyses leave them out (derived.db `late`, "
+                                   "stored = 1)."),
     ("packets", "to_id", "'^all' means broadcast (on air 0xffffffff), the meshtastic library's convention."),
     ("packets", "pkt_id", "Meshtastic: the packet id the sender chose (32 bits). MeshCore (portnum MC_*): the first 13 hex "
      "digits of the packet hash (52 bits); rows logged before 2026-10-15 used 15 (60 bits, more than a browser shows "

@@ -212,6 +212,21 @@ def test_a_phone_pairing_claims_several_radios_and_a_station_pairing_one(tmp_pat
         reg.set_phone(e["id"], False)                                  # never below what it already logs
 
 
+def test_forgetting_a_phones_radio_lets_another_phone_take_it_over(hub):
+    # a radio handed from one phone to another: Forget takes it off the first phone's pairing (which keeps its other
+    # radios), and the second phone may then claim it (its owner record once stayed with the first pairing: refused)
+    req, _, _ = hub
+    first = pairing.parse_code(req("POST", "/api/hub/pair", {"label": "Pixel A", "phone": True})[1]["code"])
+    second = pairing.parse_code(req("POST", "/api/hub/pair", {"label": "Pixel B", "phone": True})[1]["code"])
+    assert _report(req, first["token"], "!a0000001")[0] == 200
+    assert _report(req, first["token"], "!a0000002")[0] == 200
+    assert _report(req, second["token"], "!a0000002")[0] != 200                # the first phone owns it
+    req("POST", "/api/hub/station", {"action": "forget", "station": "!a0000002"})
+    assert _report(req, second["token"], "!a0000002") == (200, {"ok": True})   # handed over
+    assert _report(req, first["token"], "!a0000001") == (200, {"ok": True})    # the first phone keeps its other radio
+    assert _report(req, first["token"], "!a0000002")[0] != 200                 # and can't take it back
+
+
 def test_a_phone_adds_a_second_radio_on_its_one_code(hub):
     req, _, _ = hub
     d = req("POST", "/api/hub/pair", {"label": "Pixel", "phone": True})[1]

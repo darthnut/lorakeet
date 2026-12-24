@@ -146,8 +146,12 @@ function row(f) {
 function render() {
   $("err").textContent = PREFS_ERR && PREFS_ERR !== "these settings are only available on the Lorakeet computer" && !/demo/i.test(PREFS_ERR) ? PREFS_ERR : "";
   const shown = SECTIONS.filter((s) => (s.src === "alerts" ? ALERTS : PREFS));
-  $("setnav").innerHTML = shown.map((s) => `<a href="#${s.id}">${esc(s.title)}</a>`).join("") + (PREFS ? '<a href="#lorakeet">Lorakeet</a><a href="#help">Help</a>' : "");
-  let html = shown.map((s) => `<section class="card" id="${s.id}"><h2>${esc(s.title)}${s.src === "alerts" ? ' <span class="muted applies">applies at once</span>' : ' <span class="muted applies">applies after a restart</span>'}</h2>
+  $("setnav").innerHTML = '<a href="#appearance">Appearance</a>' + shown.map((s) => `<a href="#${s.id}">${esc(s.title)}</a>`).join("") + (PREFS ? '<a href="#lorakeet">Lorakeet</a><a href="#help">Help</a>' : "");
+  // Appearance: this browser only (palette.js, localStorage), so it applies at once, needs no Save and works view-only too
+  let html = `<section class="card" id="appearance"><h2>Appearance <span class="muted applies">this browser, applies at once</span></h2>
+    <div class="advf"><label class="advl" for="lkPalette">Lorakeet colours</label><div class="advc"><input type="checkbox" id="lkPalette" ${window.LkPalette?.get() === "lorakeet" ? "checked" : ""}></div>
+    <p class="why">The logo's navy, blues and oranges, with a navy top bar and the network graph drawn like the logo. Off: the plain greys and blues. Only colours change.</p></div></section>`;
+  html += shown.map((s) => `<section class="card" id="${s.id}"><h2>${esc(s.title)}${s.src === "alerts" ? ' <span class="muted applies">applies at once</span>' : ' <span class="muted applies">applies after a restart</span>'}</h2>
     ${s.about ? `<p class="note">${esc(s.about)}</p>` : ""}${s.fields.map(row).join("")}</section>`).join("");
   if (!PREFS) html += `<section class="card"><p class="note">${PREFS_ERR && /demo/i.test(PREFS_ERR) ? "Lorakeet's own settings aren't available in the demo." : "Lorakeet's own settings (access, backups, the radio connection…) are only available on the Lorakeet computer."}</p></section>`;
   else html += `<section class="card" id="lorakeet"><h2>Lorakeet</h2><p class="note">Version ${esc(PREFS.version)}. Settings file: <code>${esc(PREFS.path)}</code> (every option is explained in lorakeet.example.toml).${PREFS.syncMode !== "off" ? ` This computer is a ${PREFS.syncMode === "hub" ? "hub" : "station sending to a hub"}: see <a href="/stations.html">Stations</a>.` : ""}</p>
@@ -187,6 +191,7 @@ function onEdit(e) {
   document.querySelector(`[data-row="${CSS.escape(k)}"]`)?.classList.toggle("changed", k in P);
   pending();
 }
+$("sections").addEventListener("change", (e) => { if (e.target.id === "lkPalette") window.LkPalette?.set(e.target.checked ? "lorakeet" : "classic"); });
 $("sections").addEventListener("input", onEdit);
 $("sections").addEventListener("change", onEdit);
 $("sections").addEventListener("click", async (e) => {

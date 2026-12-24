@@ -34,6 +34,7 @@ import noise
 import radioid
 import weather
 from analytics import _connect, _coverage, scope_local, station_ids
+import derived
 from topology import relay_resolver
 
 BASE_DAYS = 14
@@ -94,11 +95,15 @@ def detect(db_path, station, describe, now=None):
         # relayed-to-us receptions per relayer (resolved relay bytes; a radio not heard yet can't be the relay)
         first = linkhistory.first_heard(db)
         resolvers, relayed = {}, defaultdict(list)
-        for ts, relay, at in q("SELECT ts, relay, COALESCE(station, ?) FROM rx_hops WHERE ts >= ? AND hops >= 1 AND relay IS NOT NULL",
-                               local, since):
-            if at not in resolvers:
-                resolvers[at] = relay_resolver(db, at)
-            who, _how = resolvers[at](relay)
+        use_d = derived.attached(db)   # relay bytes resolved once, when logged (derived.py)
+        for ts, relay, at, who in q("SELECT ts, relay, COALESCE(station, ?), relayer FROM ev WHERE origin = 'rx' AND ts >= ? "
+                                    "AND hops >= 1 AND relay IS NOT NULL" if use_d else
+                                    "SELECT ts, relay, COALESCE(station, ?), NULL FROM rx_hops WHERE ts >= ? AND hops >= 1 "
+                                    "AND relay IS NOT NULL", local, since):
+            if not use_d:
+                if at not in resolvers:
+                    resolvers[at] = relay_resolver(db, at)
+                who, _how = resolvers[at](relay)
             if who and who != at and first.get(who, 0) <= ts + 60:
                 relayed[who].append(ts)
         direct = defaultdict(list)    # (radio, station) -> [(ts, snr)]

@@ -243,6 +243,10 @@ def main():
                 _pi_health(), mesh.own_fix_now()),
             fix=mesh.own_fix_now, aliases=lambda: nodeids.info(runtime.DATA_DIR / "mesh.db")["aliases"])
         log.info("remote commands: on, from %s", ", ".join(CFG["remote"]["allow"]))
+    import stalls
+    stalls.start(runtime.DATA_DIR / "stalls.log")   # writes every thread's stack when the server stops making progress
+    import respcache
+    respcache.start()   # analyses asked for recently are worked out again in the background (pages open instantly)
     if runtime.DEMO:  # nothing to connect to, back up, alert on or share
         log.info("Lorakeet %s demo (a made-up mesh) on http://127.0.0.1:%d", runtime.VERSION, args.http)
         srv.serve_forever()
@@ -259,6 +263,9 @@ def main():
         import weather
         weather.Weather(runtime.DATA_DIR / "mesh.db").start()
         log.info("weather: on (Open-Meteo, ~10 km squares)")
+    if not isinstance(syncer, sync_mod.Collector):
+        import derived
+        derived.start(runtime.DATA_DIR / "mesh.db")   # the analyses' shared intermediate data (derived.db)
     if isinstance(syncer, sync_mod.Collector):
         syncer.start()
     elif CFG["sync"]["mode"] != "collector":

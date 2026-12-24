@@ -125,7 +125,7 @@ More about each step, network radios and listening stations: [Setting it up](#se
   follows its GPS route. For sharing, `?anon=1` renames every radio, hides message text and moves the whole
   map to a decoy place (same shape and distances, somewhere else); `tools/record-viz.mjs` renders the replay
   to MP4, from short clips for a README to smooth 60 fps. And for fun, **🌈 Groovy** mode: psychedelic
-  colours, comet trails behind packets, sparks where they land and a lava-lamp background, in four vibes.
+  colours, comet trails behind packets, sparks where they land and a lava-lamp background, in five vibes (one in the logo's colours).
 - **Drive coverage.** Put a station in a car (a Pi with a GPS radio) and the Coverage view maps what it heard
   along the route, square by square, and where the mesh heard *it*: each packet it sent, marked by whether
   one of your other stations heard it, a relay repeated it, or there's no sign it got out. Optional drive
@@ -285,6 +285,8 @@ logs as before and leaves newer additions alone, with a warning in the log.
 
 ## Good to know
 
+- **Colours.** The dashboard wears the logo's colours (a navy top bar, the network graph drawn like the logo) in light
+  and dark mode. Prefer the plain greys? Settings -> Appearance -> Lorakeet colours, per browser.
 - **Ask an LLM about your mesh.** `mcp_server.py` connects Claude Desktop, Claude Code or any MCP app to
   Lorakeet, so you can ask "which radios went quiet today?" or "who relays most of my traffic?" and it reads the
   answer from Lorakeet instead of the screen. `python mcp_server.py --print-config` shows how to add it. It can

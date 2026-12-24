@@ -9,16 +9,19 @@
    - optionally the whole particle layer mirrored into a six-way kaleidoscope.
 
    It reads the replay's state (R in replay.js: the flights in the air and R.graph.pos) every frame and never changes
-   it. Settings live in localStorage `meshdash.groovy`; `?groovy=rainbow|neon|lava|aurora` turns it on for one visit
+   it. Settings live in localStorage `meshdash.groovy`; `?groovy=lorakeet|rainbow|neon|lava|aurora` turns it on for one visit
    (e.g. a recording: tools/record-viz.mjs --groovy). Prefers-reduced-motion keeps the colours but no motion. */
 
-const GROOVY_DEFAULTS = { on: false, vibe: "rainbow", intensity: "groovy", trails: true, bursts: true, auras: true,
+const GROOVY_DEFAULTS = { on: false, vibe: document.documentElement.dataset.palette === "lorakeet" ? "lorakeet" : "rainbow", intensity: "groovy", trails: true, bursts: true, auras: true,
                           background: true, kaleido: false };
+const LOGO_HSL = [[226, 70, 55], [16, 100, 56], [127, 50, 47], [40, 93, 57], [32, 100, 59], [225, 80, 62], [46, 100, 62]];
 const VIBES = {
   // each: a colour for a seed (0..1) at time t (seconds), as [hue, saturation %, lightness %]
   rainbow: (s, t) => [(s * 360 + t * 40) % 360, 100, 60],
   neon: (s, t) => [[315, 185, 95, 275, 45][Math.floor(s * 5 + t * 0.3) % 5], 100, 58],
   lava: (s, t) => [(345 + Math.sin(s * 9 + t * 0.6) * 35 + 360) % 360, 100, 55 + Math.sin(s * 5 + t) * 8],
+  // the logo's facets: its blues, green, gold and oranges, each drifting a little round its own hue
+  lorakeet: (s, t) => { const [h, sat, l] = LOGO_HSL[Math.floor(s * 7 + t * 0.25) % 7]; return [(h + Math.sin(s * 7 + t * 0.8) * 8 + 360) % 360, sat, l]; },
   aurora: (s, t) => [s < 0.75 ? 140 + Math.sin(s * 11 + t * 0.5) * 45 : 285 + Math.sin(t * 0.7) * 20, 90, 58],
 };
 const LEVEL = { chill: 0.45, groovy: 1, "far-out": 2.2 };
@@ -123,7 +126,7 @@ function watchFlights(t, map, k) {
 
 function drawBack(t, w, h) {
   bctx.globalCompositeOperation = "source-over";
-  bctx.fillStyle = "#07040f";
+  bctx.fillStyle = G.opts.vibe === "lorakeet" ? "#0a1730" : "#07040f";  // the logo's navy, deepened
   bctx.fillRect(0, 0, w, h);
   if (!G.opts.background) return;
   bctx.globalCompositeOperation = "lighter";

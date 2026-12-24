@@ -27,6 +27,7 @@ from datetime import datetime, timedelta
 import radioid
 import weather
 from analytics import RANGES, _connect, _coverage, scope_local, station_ids
+import derived
 from topology import relay_resolver
 
 STEP_DB = 5.0
@@ -68,14 +69,20 @@ def observations(db, since, until, local):
     # reception's byte matched a radio first flashed days later
     first = first_heard(db)
     resolvers = {}
-    for ts, frm, relay, snr, at in _q(db, "SELECT ts, from_id, relay, snr, COALESCE(station, ?) FROM rx_hops "
-                                          "WHERE ts >= ? AND ts < ? AND hops >= 1 AND relay IS NOT NULL AND snr IS NOT NULL",
-                                      local, since, until):
+    use_d = derived.attached(db)
+    if use_d:   # relay bytes resolved once, when logged (derived.py)
+        rows = _q(db, "SELECT ts, from_id, relay, snr, COALESCE(station, ?), relayer FROM ev WHERE origin = 'rx' AND "
+                      "ts >= ? AND ts < ? AND hops >= 1 AND relay IS NOT NULL AND snr IS NOT NULL", local, since, until)
+    else:
+        rows = _q(db, "SELECT ts, from_id, relay, snr, COALESCE(station, ?), NULL FROM rx_hops "
+                      "WHERE ts >= ? AND ts < ? AND hops >= 1 AND relay IS NOT NULL AND snr IS NOT NULL", local, since, until)
+    for ts, frm, relay, snr, at, relayer in rows:
         if not at or frm == at:
             continue
-        if at not in resolvers:
-            resolvers[at] = relay_resolver(db, at)
-        relayer, _how = resolvers[at](relay)
+        if relayer is None and not use_d:
+            if at not in resolvers:
+                resolvers[at] = relay_resolver(db, at)
+            relayer, _how = resolvers[at](relay)
         if relayer and relayer != at and first.get(relayer, 0) <= ts + 60:
             add(relayer, at, ts, snr, "relay", at)
     for v in out.values():
@@ -85,6 +92,8 @@ def observations(db, since, until, local):
 
 def first_heard(db):
     """radio id -> when it was first heard (a packet from it, a link to it, or its identity), from the whole log."""
+    if derived.attached(db):   # kept up to date in derived.db
+        return dict(_q(db, "SELECT node, ts FROM d.first"))
     first = {}
     for nid, t in _q(db, "SELECT from_id, MIN(ts) FROM main.packets WHERE from_id IS NOT NULL GROUP BY 1 "
                          "UNION ALL SELECT a, MIN(ts) FROM main.links GROUP BY 1 UNION ALL SELECT b, MIN(ts) FROM main.links GROUP BY 1 "

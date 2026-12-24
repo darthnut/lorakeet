@@ -29,8 +29,10 @@ all run `server.py` from the folder). Each module's docstring says what it holds
 | `peers.py` | `PeerManager` (hub-to-hub senders) |
 | `web.py` | `make_handler` (the request handler: pages, analytics, settings, login, SSE), access, connection limits |
 | `web_radio.py`, `web_hub.py` | route mixins: the Radio page (`/api/radio*`); ingest + the Stations page (`/api/ingest*`, `/api/hub*`). `make(...)` closes over make_handler's state, so their methods read `mesh`, `store` etc. as before |
+| `derived.py` | `derived.db`, intermediate data beside mesh.db (never the log; delete = rebuilt): `cpackets` (the combined view's first copies), `ev` (one row per reception / relayed packet / links row, relay byte resolved WHEN ADDED against every station's radios, `mined`/`ldup` flags), `known`/`nbr`/`first`, `late` (packets handed over late: `heard` = rxTime + the station radio's clock offset, read from its live packets; `stored` = firmware 2.8's stored copies resent at every connect. A row counts only inside a burst: neighbours logged within 10 s whose radio times are far apart, so a radio clock that jumps doesn't look late. `analytics._late_packets` leaves stored copies out (and, via `FROM_STORED`, the rows logged with them) and puts late packets at `heard`; `lpackets` = the same rows at logged time, for joins), `tele_hours` (each station's logging hours per radio: `_coverage`) and `nrd` (the radios' own noise/receive/uptime readings, parsed once: `noise._readings`; the combined view keeps the earliest copy per `dkey`, like `_first`). `refresh` reads only new rows (bookmarks; starts over when rows vanish, mesh.db is replaced, or the aliases/stations/layout change); `analytics._connect` attaches it as `d` and scopes a TEMP view `ev` like the tables; without it everything falls back to mesh.db alone |
+| `keptcache.py` | `KeptCache`: whole-log answers read on every upload/alert/page (`corruption.flags`, `keyflags.flags`, `nodeids.info`): an expired one is served while one background thread works out the next; `max_age=0` waits for a fresh one. Never make `describe()`'s path wait on a whole-log query (the Dec 2026 upload stalls) |
 | analysis | `analytics.py`, `node_analytics.py`, `topology.py`, `compare.py`, `drive.py`, `reach.py`, `airtime.py`, `insights.py`, `keyflags.py`, `nodeids.py`, `anatomy.py`, `meshcore_anatomy.py`, `packetsearch.py`, `graphmetrics.py` (critical relays: betweenness + what each radio/link would cut off from the stations, on topology's graph) |
-| features | `noise.py` (station noise floor, failed receptions, radio restarts), `weather.py` (opt-in Open-Meteo weather per ~10 km square, `weather.db`), `alerts.py`, `storage.py` (backups), `sync.py`, `pairing.py`, `remote.py`, `login.py`, `radio_setup.py`, `radio_advanced.py`, `demo.py`, `config.py`, `api_index.py`, `mcp_server.py`, `tray.py`, `supervise.pyw`, `lorakeet.pyw` |
+| features | `noise.py` (station noise floor, failed receptions, radio restarts), `weather.py` (opt-in Open-Meteo weather per ~10 km square, `weather.db`), `alerts.py`, `stalls.py` (thread stacks to `stalls.log` on a request over 30 s, a radio watchdog, or a 90 s process freeze via faulthandler), `storage.py` (backups), `sync.py`, `pairing.py`, `remote.py`, `login.py`, `radio_setup.py`, `radio_advanced.py`, `demo.py`, `config.py`, `api_index.py`, `mcp_server.py`, `tray.py`, `supervise.pyw`, `lorakeet.pyw` |
 
 Tests patch a name where it's read: `runtime.DATA_DIR`, `store_mod.DB_WAIT_S`, `web_mod.client_access`.
 
@@ -87,6 +89,16 @@ The mesh-bird head (`static/favicon.svg`, the master: a lorikeet head as a low-p
 on a #13294b rounded square) is the header mark on every page and the favicon. Derived files, rendered from it:
 `favicon.ico` (16/32/48 PNG entries), `apple-touch-icon.png` (180, square corners: iOS rounds them),
 `icon-192.png` / `icon-512.png` (in `site.webmanifest`). Re-render all of them if the SVG changes.
+
+**Palettes** (`static/palette.js`, in every page's `<head>` before app.css so the first paint has it): `html[data-palette]`
+= `lorakeet` (default) or `classic`; localStorage `meshdash.palette`, `?palette=` for one visit (not saved); the switch is
+Settings -> Appearance (client-only, no Save, `LkPalette.set`, fires `lk-palette`). Colour tokens only: app.css
+(surfaces, text, accent, base; a navy `.topbar` whose ITEMS get white-text tokens, not the bar, so the storage/alert
+pop-ups keep the page's), analytics.css (`--s1..7`, plus the graph: `.topo:not(.topomap)` on navy with the dark series,
+and the Key/replay legend dots given the same values). Each palette has light and dark steps, both guarded like the
+classic ones. Series order was checked for colour-blind separation of neighbours (OKLab dE x100 >= 8 protan/deutan/
+tritan, >= 15 normal); re-check if you change one. Status colours stay the classic ones. JS that reads colours with
+`css()` reads them at draw time, so a page drawn before a switch keeps its old colours until reloaded.
 
 ## Configuration
 
@@ -203,6 +215,12 @@ nonexistent radio.port).
   `fixed_pin`, the Wi-Fi `wifi_psk`, the MQTT `password` and channel PSKs (`redacted_config`,
   `redacted_module_config`, `redacted_channels`); `scrub_logged_secrets` removes any from older snapshots at start.
   Channel keys are used in memory only (on-air hashes, packet anatomy) and never stored or returned.
+- **derived.db** (`derived.py`): topology, critical relays (+ history), link history, position estimates and anomalies read
+  `ev` instead of re-resolving relay bytes and re-matching packets to receptions per request; the combined view's packets
+  come from `d.cpackets`. Answers are identical to mesh.db alone for the combined view (tests/test_derived.py, and the
+  real log on 2026-12-12); a single station's view differs only where a relay byte resolves with another station's
+  radios, and an old relay keeps the radio it was resolved to when logged (a radio first heard later with the same last
+  byte no longer turns it ambiguous). Built in ~8 s from 600k rows; a 30 s refresh takes well under a second.
 - **WAL mode** (set by `Store` on start; stored in the file): analytics reads and the logger's writes never block
   each other. Before 2026-10-08 mesh.db ran in rollback mode, where a slow read made writes wait and a waiting
   write blocked new reads ("database is locked"). Waits are 30 s (`DB_WAIT_S`); requests over 5 s are logged with
@@ -419,7 +437,8 @@ nonexistent radio.port).
   `vizKeep` to the replay's ghosts, so the replay and grow mode agree with what's shown; stations always stay.
   Colour-by repaints the graph's dots (`drawGraph().recolor`, `vizColouring`; centrality / cuts off from
   `/api/analytics/critical?all=1`): one green ramp for amounts, the warning colour for cuts off, stations keep the accent.
-- **Groovy mode** (`static/groovy.js`, toolbar "🌈 Groovy" / V, `localStorage meshdash.groovy`, `?groovy=<vibe>` for
+- **Groovy mode** (`static/groovy.js`, toolbar "🌈 Groovy" / V, `localStorage meshdash.groovy`, `?groovy=<vibe>` (lorakeet, rainbow,
+  neon, lava, aurora; lorakeet is the default vibe under the Lorakeet palette) for
   one visit, not saved; `record-viz.mjs --groovy`): decoration only, never touches the data or the replay's state.
   Two canvases in the stage: `.groovy-back` under the views (lava-lamp blobs; the map's tiles get a hue-rotate filter
   from `--groovy-hue` instead) and `.groovy-front` at z 600 (above flights 450, below panels 690+), drawn additively

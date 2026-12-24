@@ -14,16 +14,15 @@ old numbers to new ones in its views. Worked out from every station's identity l
 """
 import base64
 import sqlite3
-import threading
-import time
 import zlib
 from collections import defaultdict
+
+from keptcache import KeptCache
 
 CACHE_S = 120
 OVERLAP_S = 3600  # an old number heard up to an hour after the new one's first packet (late relays) still counts
 
-_lock = threading.Lock()
-_cache = {}  # db path -> (computed_at, info)
+_cache = KeptCache("2.8 renumbering", lambda p: compute(p), lambda: {"aliases": {}, "v28": set(), "keyed": set()}, CACHE_S)
 
 
 def crc_id(b64):
@@ -84,16 +83,5 @@ def compute(db_path):
 
 
 def info(db_path):
-    """{"aliases": {old: new}, "v28": {...}} for a database (cached CACHE_S; empty if unreadable)."""
-    key = str(db_path)
-    with _lock:
-        hit = _cache.get(key)
-        if hit and time.time() - hit[0] < CACHE_S:
-            return hit[1]
-    try:
-        out = compute(db_path)
-    except sqlite3.Error:
-        out = {"aliases": {}, "v28": set(), "keyed": set()}
-    with _lock:
-        _cache[key] = (time.time(), out)
-    return out
+    """{"aliases": {old: new}, "v28": {...}} for a database (refreshed every CACHE_S; empty if unreadable)."""
+    return _cache.get(db_path)

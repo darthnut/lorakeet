@@ -10,6 +10,25 @@
     --gap-hatch: rgba(255, 255, 255, .06);
   }
 }
+/* the Lorakeet palette (app.css, palette.js): series in the logo's hues, checked for colour-blind separation of
+   neighbours in this order (OKLab dE x100: 8+ under protan/deutan/tritan, 15+ normal) */
+:root[data-palette="lorakeet"] { --s1: #3d63dd; --s2: #ff5a1f; --s3: #2fa84f; --s4: #d6478f; --s5: #e8a317; --s6: #13294b; --s7: #8a5cd6; }
+@media (prefers-color-scheme: dark) {
+  :root[data-palette="lorakeet"]:not([data-theme="light"]) { --s1: #5a7ff0; --s2: #ee5522; --s3: #6ad672; --s4: #ec6aa6; --s5: #f7b32b; --s6: #d3dbee; --s7: #9370ee; }
+}
+:root[data-palette="lorakeet"][data-theme="dark"] { --s1: #5a7ff0; --s2: #ee5522; --s3: #6ad672; --s4: #ec6aa6; --s5: #f7b32b; --s6: #d3dbee; --s7: #9370ee; }
+/* the network graph drawn like the logo: white links and radios on navy, the dark series for flights; the legend's
+   dots use the same colours so the Key matches */
+[data-palette="lorakeet"] .topo:not(.topomap), [data-palette="lorakeet"] .stage, [data-palette="lorakeet"] #topoLegend,
+[data-palette="lorakeet"] #replayLegend, [data-palette="lorakeet"] .replay-ticker {
+  --s1: #5a7ff0; --s2: #ee5522; --s3: #6ad672; --s4: #ec6aa6; --s5: #f7b32b; --s6: #d3dbee; --s7: #9370ee;
+  --recent: #e6ebf7; --stale: #5a6f96; --accent: #5a7ff0; --base: #ff9d2e;
+}
+[data-palette="lorakeet"] .topo:not(.topomap) {
+  --surface-2: #13294b; --surface-1: #13294b; --text-primary: #ffffff; --text-muted: #c9d3ea; background: #13294b;
+}
+[data-palette="lorakeet"] .lg-node { box-shadow: 0 0 0 2px #13294b; }
+
 :root[data-theme="dark"] {
   --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --s6: #008300; --s7: #9085e9;
   --gap-hatch: rgba(255, 255, 255, .06);

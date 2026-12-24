@@ -73,7 +73,7 @@ short prefix of the repeater's public key, though, not its id, so a path still h
    with the radio connection swapped, so the pages, alerts and station reports work unchanged and its live caches
    (names, positions, last receptions) stay current; sending and traceroutes say they aren't available yet. Run
    against the test radio on 2026-10-14: connects, takes its id from the radio's key, logs its counters, every page
-   loads. Still to do: check it against real MeshCore traffic (none in range of the first test). Earlier: `meshcore_packet.py` parses the raw packets (route, region
+   loads. Running on real MeshCore traffic since October 2026. Earlier: `meshcore_packet.py` parses the raw packets (route, region
    transport codes, path prefixes, payload) and computes the firmware's packet hash, checked against meshcore-bot's
    implementation (the library's own `pkt_hash` is a different, 4-byte hash); `radioid.path_prefix_matches` says
    which radios a hop could be. Still to do: the library's events mapped to Lorakeet's tables (receptions with their

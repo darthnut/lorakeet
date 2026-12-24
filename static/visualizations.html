@@ -10,6 +10,7 @@
 <meta name="theme-color" content="#13294b">
 <title>Visualizations · Lorakeet</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="palette.js"></script>
 <link rel="stylesheet" href="app.css">
 <link rel="stylesheet" href="analytics.css">
 <link rel="stylesheet" href="viz.css">
@@ -82,7 +83,7 @@
       <summary title="Groovy options" aria-label="Groovy options">▾</summary>
       <div class="vz-panel vz-fade-menu">
         <label>Vibe
-          <select id="vzVibe"><option value="rainbow">Rainbow</option><option value="neon">Neon</option>
+          <select id="vzVibe"><option value="lorakeet">Lorakeet</option><option value="rainbow">Rainbow</option><option value="neon">Neon</option>
             <option value="lava">Lava lamp</option><option value="aurora">Aurora</option></select></label>
         <label>Intensity
           <select id="vzIntensity"><option value="chill">Chill</option><option value="groovy">Groovy</option>
@@ -92,7 +93,7 @@
         <label class="vz-check"><input type="checkbox" id="vzAuras"> Radios glow when they speak</label>
         <label class="vz-check"><input type="checkbox" id="vzBg"> Lava-lamp background</label>
         <label class="vz-check"><input type="checkbox" id="vzKaleido"> Kaleidoscope</label>
-        <p class="hint">Just for fun: the data underneath is the same. Add <code>?groovy=neon</code> (or rainbow, lava, aurora) to the address to share it on.</p>
+        <p class="hint">Just for fun: the data underneath is the same. Add <code>?groovy=neon</code> (or lorakeet, rainbow, lava, aurora) to the address to share it on.</p>
       </div>
     </details>
     <button type="button" class="btn vz-panel" id="vzChatBtn" aria-pressed="false" title="Show text messages in a chat panel as the replay reaches them, each linked to its sender (M)">💬 Texts</button>

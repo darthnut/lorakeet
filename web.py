@@ -31,6 +31,8 @@ import drive
 import insights
 import anomalies
 import corruption
+import respcache
+import stalls
 import linkhistory
 import reach
 import noise
@@ -227,9 +229,19 @@ def make_handler(mesh, store, storage, alert_engine, syncer=None, login=None, pe
             self.send_header("X-Content-Type-Options", "nosniff")
             super().end_headers()
 
+        _capture = None   # a list while respcache is computing an answer: _json hands it the body instead of sending
+
         def _json(self, obj, code=200):
             body = json.dumps(obj, default=str).encode()
+            if self._capture is not None:
+                self._capture.append((code, body))
+                return
+            self._json_bytes(body, code)
+
+        def _json_bytes(self, body, code=200, age=None):
             self.send_response(code)
+            if age is not None:
+                self.send_header("Age", str(int(age)))
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
@@ -288,12 +300,14 @@ def make_handler(mesh, store, storage, alert_engine, syncer=None, login=None, pe
             if not self._host_ok():
                 return self._wrong_host()
             t0 = time.time()
+            token = stalls.begin("GET " + self.path)
             try:
                 return self._get()
             except ValueError as e:   # a malformed number in the query (?limit=abc): the asker's mistake, not ours
                 log.info("bad request %s: %s", self.path[:200], e)
                 return self._json({"error": f"bad request: {e}"}, 400)
             finally:
+                stalls.end(token)
                 dt = time.time() - t0
                 if dt > SLOW_REQUEST_S and not self.path.startswith("/api/events"):
                     log.warning("slow request: %s took %.1f s", self.path[:200], dt)
@@ -308,6 +322,8 @@ def make_handler(mesh, store, storage, alert_engine, syncer=None, login=None, pe
             access, base = self._access()
             if access is None:
                 return self._json({"error": "only devices on the local network may connect"}, 403)
+            if self._capture is None and access != "login" and respcache.cacheable(path):
+                return self._cached(access, path, qs)
             if path == "/api/version":
                 return self._json({"version": runtime.VERSION, "software": SOFTWARE, "python": sys.version.split()[0],
                                    "meshtastic": _lib_version()})
@@ -751,7 +767,32 @@ def make_handler(mesh, store, storage, alert_engine, syncer=None, login=None, pe
             if supervised:  # let the response go out, then exit: the supervisor or systemd starts us again
                 threading.Timer(1.0, runtime.exit_now).start()
 
+        def _cached(self, access, path, qs):
+            """Answer an analysis from respcache (one computation per distinct request per TTL_S, shared by every
+            request asking for it meanwhile). The key holds the access level and this server's radio, which the
+            default station depends on."""
+            key = (str(runtime.DATA_DIR), access, mesh.local_id, path, tuple(sorted(qs.items())))
+
+            def produce():
+                self._capture = []
+                try:
+                    self._get()
+                finally:
+                    got, self._capture = self._capture, None
+                return got[0] if got else None
+
+            out = respcache.fetch(key, produce)
+            if out is not None:   # None: answered directly (not JSON), nothing to send
+                self._json_bytes(out[1], out[0], age=out[2])
+
         def do_POST(self):  # noqa: N802
+            token = stalls.begin("POST " + self.path)
+            try:
+                return self._post()
+            finally:
+                stalls.end(token)
+
+        def _post(self):
             # A collector station sending what it logged. The one POST that may come from another machine:
             # only with sync.mode = "hub", only from the allowed networks (Tailscale), only with the token.
             if urlparse(self.path).path in ("/api/ingest", "/api/ingest/hello"):  # hello: a station's connection test
@@ -762,6 +803,7 @@ def make_handler(mesh, store, storage, alert_engine, syncer=None, login=None, pe
                     self._drain()
             if not self._host_ok():
                 return self._wrong_host()
+            respcache.clear()   # anything a POST changes (names, settings, pairings) shows in the next analysis
             # Every other POST changes something (sends on the mesh, changes settings, starts a backup), so
             # only this PC, or a LAN device that logged in, may make one; other LAN devices are view-only.
             access, base = self._access()

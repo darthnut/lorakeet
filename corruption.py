@@ -19,11 +19,10 @@ a clean log of what was received.
 A sender flagged certain or likely is a phantom: radio counts, new-radio alerts and the network graph leave it out.
 """
 import sqlite3
-import threading
-import time
 from collections import Counter, defaultdict
 
 from channels import DEFAULT_PSK, _xor
+from keptcache import KeptCache
 
 CACHE_S = 120
 ACTIVE_MIN = 20      # decrypted packets: a radio busy enough to be the original of a damaged copy
@@ -32,8 +31,7 @@ NEAR_BITS = 2        # ids this close to a busy radio's are probably it, damaged
 HEADER_ONLY = 16     # a frame this long has no payload
 LONGFAST = _xor(b"LongFast") ^ _xor(DEFAULT_PSK)   # 0x08, the default public channel's on-air hash
 
-_lock = threading.Lock()
-_cache = {}  # db path -> (computed_at, result)
+_cache = KeptCache("damaged-packet check", lambda p: compute(p), lambda: {"packets": {}, "senders": {}}, CACHE_S)
 
 
 def bits(a, b):
@@ -168,19 +166,9 @@ def compute(db_path):
 
 
 def flags(db_path, max_age=CACHE_S):
-    """The analysis, cached max_age seconds ({} parts if the database can't be read yet)."""
-    key = str(db_path)
-    with _lock:
-        hit = _cache.get(key)
-        if hit and time.time() - hit[0] < max_age:
-            return hit[1]
-    try:
-        f = compute(db_path)
-    except sqlite3.Error:
-        f = {"packets": {}, "senders": {}}
-    with _lock:
-        _cache[key] = (time.time(), f)
-    return f
+    """The analysis, refreshed in the background once max_age seconds old; max_age=0 waits for a fresh one ({} parts
+    if the database can't be read yet)."""
+    return _cache.get(db_path, max_age)
 
 
 def phantom(flag):
