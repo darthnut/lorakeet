@@ -158,6 +158,7 @@ const MC_EXPLAIN = {
   GRP_DATA: "Channel data: like a channel message, but bytes for an app rather than text.",
   ACK: "An acknowledgement: just the checksum of the message it confirms.",
   TRACE: "A trace: it follows a fixed route of repeaters, and each one adds its reception SNR to the path.",
+  CONTROL: "A control packet, such as a radio asking which repeaters are near and their answers. Usually sent unencrypted.",
   ANON_REQ: "A request from a radio the recipient doesn't know yet: it carries the sender's whole public key.",
 };
 
