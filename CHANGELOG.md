@@ -6,10 +6,56 @@ are on the [releases page](https://github.com/darthnut/lorakeet/releases). Your 
 
 Updates never remove or rewrite data you've logged. See "Updating" in the README.
 
-## Unreleased
+## 0.5.6 (2026-12-24)
+
+**New**
+
+- Lorakeet colours: the dashboard now wears the logo's palette by default, in light and dark mode. A navy top bar with a
+  stripe of the logo's colours, its blue as the accent, its orange for the base station, chart series in its hues
+  (checked for colour-blind readers), and the Visualizations graph drawn like the logo itself: white links and radios
+  on navy. Settings -> Appearance turns it off (per browser, applies at once); `?palette=classic` for one visit.
+- Groovy mode has a Lorakeet vibe (now the default while Lorakeet colours are on): the logo's blues, green, gold and
+  oranges on its navy.
+- Stall diagnostics: when a request runs over 30 s, the radio goes silent long enough to be reconnected, or the
+  whole process stops for 90 s, Lorakeet writes what every thread is doing to `stalls.log` in its data folder, so a
+  freeze can be traced afterwards. It only writes; nothing else changes.
+
+**Fixes**
 
 - MeshCore control packets (payload type 11, used for node discovery) are named CONTROL instead of TYPE11, and packet
-  anatomy no longer describes them as encrypted addressed packets.
+  anatomy no longer describes them as encrypted addressed packets. Thanks to @luuvasara.
+- Uploads from other stations, alerts and pages no longer wait for the damaged-packet check. It rereads the whole log
+  every couple of minutes, and everything that names a radio used to wait for the new answer: on a busy hub with a big
+  log that held uploads for over 30 s. The last answer is now used until the next one is ready, worked out in the
+  background (the key warnings and the 2.8 renumbering check too).
+- Stored copies left out: firmware 2.8 radios hand a phone that connects the last packet they kept from each radio,
+  with a new packet id, every time it connects. They were counted as packets heard at that moment (a phone station's
+  first minute looked busy, and the combined view counted them as extra packets). The log keeps them; the analyses
+  now leave them out, with the telemetry and positions they carried.
+- Late packets counted when heard: a radio holds what it hears while its phone is out of Bluetooth range and hands it
+  over on reconnect. Those packets now count at the time the radio heard them (its clock's offset taken out), not
+  when they reached the phone.
+- Forgetting one radio of a phone's pairing now lets another pairing take it over: the station's owner record stayed
+  with the first phone, so a radio handed to another phone was refused ("belongs to another source").
+- Analytics on "All stations" loads about twice as fast on a big log. Each request copied every packet ever logged,
+  raw JSON and all, to work out which copies to count (1.6 s per request at 246k packets, and the page makes about ten
+  at once); it now works that out from the few columns it needs. Results are unchanged (compared on a copy of a real log).
+- Analyses are kept and kept warm: an analysis asked for in the last 10 minutes is worked out again in the background
+  every 45 seconds or so, one at a time and never more than a quarter of one CPU core, so reloading Analytics or Visualizations, switching tabs or opening the same
+  page on another device is instant. Answers can be up to 5 minutes behind the log (the `Age` header says how far);
+  any change made in Lorakeet (settings, names, pairings) clears them. Requests for an analysis still being worked out
+  wait for it instead of starting it again.
+- The network analyses (radio map, critical relays and their history, link history, position estimates, "unusual right
+  now") and the "All stations" view now read intermediate data kept in `derived.db` next to `mesh.db`, worked out as
+  rows arrive instead of from the whole log on every request: 1.5 to 2.5 times faster each, more on a cold page. The
+  log itself is untouched; the file can be deleted at any time and is rebuilt. One change in what you see: a relay byte
+  (the last byte of the relaying radio's number) is now matched to a radio once, when the packet arrives, using every
+  station's radios. A radio first heard later with the same last byte no longer turns old relays "ambiguous", and a
+  station's own view can now name a relay that only another station had heard.
+- `derived.db` also keeps each station's logging hours and its radio's own noise-floor, receive and uptime readings, so
+  the Overview's gap shading, the Health tab's noise card and "unusual right now" no longer re-read every report in
+  the log (noise 4x, "unusual right now" 2x faster). A station's Overview no longer takes 3-4 s to match its
+  conversations to their packets (now instant).
 
 ## 0.5.5 (2026-11-26)
 

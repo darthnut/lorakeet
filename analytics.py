@@ -164,7 +164,7 @@ def _first(table, partition, where="1"):
     """Combined-view TEMP view keeping the first row (by ts) of each `partition` group. {SRC}/{SEL} are the
     source table and its columns: main.<table> with its rowid, or the renumber-mapped view (_connect)."""
     return (f"CREATE TEMP VIEW {table} AS SELECT * FROM (SELECT {{SEL}}, ROW_NUMBER() OVER "
-            f"(PARTITION BY {partition} ORDER BY ts) AS _copy FROM {{SRC}} WHERE {where}) WHERE _copy = 1")
+            f"(PARTITION BY {partition} ORDER BY ts) AS _copy FROM {{SRC}} AS t WHERE {where}) WHERE _copy = 1")
 
 
 # The combined view: the same packet heard by several stations counts once (its first copy, by
@@ -172,18 +172,48 @@ def _first(table, partition, where="1"):
 # from packets (positions, telemetry, identities, neighbor links) are de-duplicated on their content
 # within two minutes, since they carry no packet id. Approximation: a pair straddling a 2-minute bucket
 # boundary counts twice.
-_COMBINED = [
-    _first("packets", "CASE WHEN pkt_id IS NULL THEN rowid ELSE COALESCE(from_id, '') || ':' || pkt_id END",
-           f"NOT {_OTHER_STATION} AND NOT {_IMPORTED}"),
+_COMBINED = [  # packets: _combined_packets (built once per connection, not a view)
     f"CREATE TEMP VIEW rx_hops AS SELECT {{SEL}} FROM {{SRC}} WHERE NOT {_OTHER_STATION}",
     _first("messages", "CASE WHEN outgoing = 1 OR pkt_id IS NULL THEN rowid ELSE COALESCE(from_id, '') || ':' || pkt_id END"),
-    _first("links", "a, b, source, snr, CAST(ts / 120 AS INT)"),
-    _first("telemetry", "node, battery, voltage, ch_util, air_util, uptime, temperature, CAST(ts / 120 AS INT)"),
+    _first("links", "a, b, source, snr, CAST(ts / 120 AS INT)", "{NS:a}"),
+    _first("telemetry", "node, battery, voltage, ch_util, air_util, uptime, temperature, CAST(ts / 120 AS INT)", "{NS:node}"),
     # a station's own GPS fixes (OWN_FIX) are each kept: they're its track, not a reception to de-duplicate
-    _first("positions", "source, CASE WHEN " + OWN_FIX + " THEN rowid END, node, lat, lon, alt, CAST(ts / 120 AS INT)"),
-    _first("telemetry_full", "node, kind, data, CAST(ts / 120 AS INT)"),
-    _first("node_info", "node, long_name, short_name, hw_model, role, public_key"),
+    _first("positions", "source, CASE WHEN " + OWN_FIX + " THEN rowid END, node, lat, lon, alt, CAST(ts / 120 AS INT)",
+           "{NS:node}"),
+    _first("telemetry_full", "node, kind, data, CAST(ts / 120 AS INT)", "{NS:node}"),
+    _first("node_info", "node, long_name, short_name, hw_model, role, public_key", "{NS:node}"),
 ]
+
+# Rows a radio's STORED copy of an old packet produced (derived.py `late`, stored = 1): firmware 2.8 hands a newly
+# connected phone the last packet it kept per radio, with its old rxTime and a fresh packet id, every connect. The
+# loggers write the packet and what it carries (telemetry, a position, an identity) with the same ts, so those rows
+# are found by (station, sender, ts). Left out of every analysis; the log keeps them.
+FROM_STORED = {"telemetry": "node", "telemetry_full": "node", "positions": "node", "node_info": "node", "links": "a"}
+
+
+def _not_stored(col, station=None):
+    """SQL: the row (alias t) didn't come from a stored copy (needs derived.db attached as d)."""
+    st = f" AND l.station = '{station}'" if station else ""
+    return (f"NOT EXISTS (SELECT 1 FROM d.late l WHERE l.stored = 1{st} AND l.station = t.station AND l.ts = t.ts "
+            f"AND l.from_id = t.{col})")
+
+
+def _late_packets(db, frm, sel, station=None):
+    """The scoped `packets` view with derived.db's late rows applied: stored copies left out, and a packet the radio
+    handed over late (held while no client was connected) at the time it was HEARD (`heard`), so hourly counts and
+    the drive map put it where it happened. Two arms so the ts index still serves the usual rows. Also `lpackets`:
+    the same rows at the time they were LOGGED, one arm (a join on it keeps its indexes; the messages log is in
+    logged time too)."""
+    cols = [r[1] for r in db.execute("PRAGMA main.table_info(packets)")]
+    where = f"station = '{station}' AND " if station else ""
+    lst = f" AND l.station = '{station}'" if station else ""
+    arm2 = ", ".join("l.heard AS ts" if c == "ts" else f"p.{c} AS {c}" for c in cols)
+    db.execute(f"CREATE TEMP VIEW lpackets AS SELECT {sel} FROM {frm} WHERE {where}rowid NOT IN "
+               f"(SELECT rid FROM d.late l WHERE l.stored = 1{lst})")
+    db.execute(f"CREATE TEMP VIEW packets AS SELECT {sel} FROM {frm} WHERE {where}rowid NOT IN "
+               f"(SELECT rid FROM d.late l WHERE 1{lst}) "
+               f"UNION ALL SELECT p.rowid AS rowid, {arm2} FROM d.late l JOIN {frm} p ON p.rowid = l.rid "
+               f"WHERE l.stored = 0{lst}")
 
 
 # Firmware 2.8 renumbers radios (nodeids.py). Where the log holds a radio under its old number too, every
@@ -233,6 +263,26 @@ def station_ids(db, local):
     return [local] if local else []
 
 
+def _combined_packets(db, m):
+    """The combined view's `packets`: the first copy of each (sender, packet id), worked out once per connection (one
+    analysis reads it a dozen-plus times; as a view it re-ran the window every time), indexed like the table. The
+    window reads only the columns it needs and the rows are then copied straight from main.packets: building it as
+    `SELECT * FROM <window view>` dragged every raw JSON through the window and the renumber mapping, 1.6 s per
+    request at 246k packets (2026-12-12), and the Analytics page makes ten at once ("All stations" took a minute to
+    load). `m(col)` maps a node-number column through the 2.8 aliases (identity when there are none)."""
+    cols = [r[1] for r in db.execute("PRAGMA main.table_info(packets)")]
+    db.execute("DROP VIEW IF EXISTS temp.packets")
+    other = f"({m('from_id')} IS NOT NULL AND {m('from_id')} IN (SELECT id FROM _stations) AND {m('from_id')} != {m('station')})"
+    keep = (f"SELECT rid FROM (SELECT rowid AS rid, ROW_NUMBER() OVER (PARTITION BY CASE WHEN pkt_id IS NULL THEN rowid "
+            f"ELSE COALESCE({m('from_id')}, '') || ':' || pkt_id END ORDER BY ts) AS _copy FROM main.packets "
+            f"WHERE NOT {other} AND NOT {_IMPORTED}) WHERE _copy = 1")
+    sel = ", ".join(f"{m(c)} AS {c}" if c in ID_COLUMNS else c for c in cols)
+    db.execute(f"CREATE TEMP TABLE _combined_packets AS SELECT rowid AS rowid, {sel} FROM main.packets WHERE rowid IN ({keep})")
+    db.execute("CREATE INDEX temp._combined_packets_ts ON _combined_packets(ts)")
+    db.execute("CREATE INDEX temp._combined_packets_from ON _combined_packets(from_id, ts)")
+    db.execute("CREATE TEMP VIEW packets AS SELECT * FROM _combined_packets")
+
+
 def _connect(path, station=None):
     """Read-only connection. With a station, every station-tagged table is shadowed by a TEMP view of that
     station's rows only: unqualified table names resolve to temp first, so every query in the analytics
@@ -243,29 +293,56 @@ def _connect(path, station=None):
     db = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=30)
     try:
         db.row_factory = sqlite3.Row
+        import derived   # (derived imports this module)
+        has_d = derived.attach(db, path)   # derived.db: the shared intermediate data, scoped below like the tables
         aliases = _alias_views(db, path)
         src = (lambda t: (f"_a_{t}", "*")) if aliases else (lambda t: (f"main.{t}", "rowid AS rowid, *"))
         if station == ALL_STATIONS:
-            db.execute(f"CREATE TEMP TABLE _stations AS SELECT DISTINCT station AS id FROM {src('packets')[0]} WHERE station IS NOT NULL")
+            m = (lambda c: f"COALESCE((SELECT new FROM _alias WHERE old = {c}), {c})") if aliases else (lambda c: c)
+            db.execute(f"CREATE TEMP TABLE _stations AS SELECT DISTINCT {m('station')} AS id FROM "
+                       "(SELECT DISTINCT station FROM main.packets WHERE station IS NOT NULL)")
             for sql in _COMBINED:
                 t = sql.split()[3]  # CREATE TEMP VIEW <table> ...
+                if t in FROM_STORED:
+                    sql = sql.replace("{NS:" + FROM_STORED[t] + "}", _not_stored(FROM_STORED[t]) if has_d else "1")
                 db.execute(sql.replace("{SRC}", src(t)[0]).replace("{SEL}", src(t)[1]))
-            # The de-duplicated packets view runs a window over every packet each time it's read, and one analysis reads
-            # it a dozen-plus times (the Analytics summary: 28 queries, ~0.15 s each on 17k packets). Work it out once
-            # per connection instead (~0.2 s), indexed like the table.
-            db.execute("CREATE TEMP TABLE _combined_packets AS SELECT * FROM packets")
-            db.execute("DROP VIEW temp.packets")
-            db.execute("CREATE TEMP VIEW packets AS SELECT * FROM _combined_packets")
-            db.execute("CREATE INDEX temp._combined_packets_ts ON _combined_packets(ts)")
-            db.execute("CREATE INDEX temp._combined_packets_from ON _combined_packets(from_id, ts)")
+            if has_d:   # the first copies, kept up to date in derived.db (aliases already applied)
+                cols = ", ".join(r[1] for r in db.execute("PRAGMA main.table_info(packets)"))
+                db.execute(f"CREATE TEMP VIEW packets AS SELECT rid AS rowid, {cols} FROM d.cpackets")
+                db.execute("CREATE TEMP VIEW ev AS SELECT * FROM d.ev WHERE (origin != 'pkt' OR src IN (SELECT rid FROM d.cpackets)) "
+                           "AND (origin != 'link' OR ldup = 0) AND (origin = 'link' OR NOT (from_id IS NOT NULL AND from_id IN "
+                           "(SELECT id FROM _stations) AND from_id != station))")
+                db.execute("CREATE TEMP VIEW th AS SELECT * FROM d.tele_hours")
+                db.execute("CREATE TEMP VIEW nrd AS SELECT * FROM d.nrd n WHERE NOT EXISTS (SELECT 1 FROM d.nrd o WHERE "
+                           "o.dkey = n.dkey AND (o.ts < n.ts OR (o.ts = n.ts AND o.src < n.src)))")   # _first's copy
+            else:
+                _combined_packets(db, m)
         elif station:
             station = aliases.get(station, station)  # asked for by its pre-2.8 number
             for t in STATION_TABLES:
                 frm, sel = src(t)
-                db.execute(f"CREATE TEMP VIEW {t} AS SELECT {sel} FROM {frm} WHERE station = '{station}'")
-        elif aliases:
+                if has_d and t == "packets":
+                    _late_packets(db, frm, sel, station)
+                    continue
+                ns = f" AND {_not_stored(FROM_STORED[t], station)}" if has_d and t in FROM_STORED else ""
+                db.execute(f"CREATE TEMP VIEW {t} AS SELECT {sel} FROM {frm} AS t WHERE station = '{station}'{ns}")
+            if has_d:
+                for v, t in (("ev", "ev"), ("th", "tele_hours"), ("nrd", "nrd")):
+                    db.execute(f"CREATE TEMP VIEW {v} AS SELECT * FROM d.{t} WHERE station = '{station}'")
+        else:
             for t in STATION_TABLES:
-                db.execute(f"CREATE TEMP VIEW {t} AS SELECT * FROM _a_{t}")
+                frm, sel = src(t)
+                if has_d and t == "packets":
+                    _late_packets(db, frm, sel)
+                elif has_d and t in FROM_STORED:
+                    db.execute(f"CREATE TEMP VIEW {t} AS SELECT {sel} FROM {frm} AS t WHERE {_not_stored(FROM_STORED[t])}")
+                elif aliases:
+                    db.execute(f"CREATE TEMP VIEW {t} AS SELECT * FROM _a_{t}")
+            if has_d:
+                for v, t in (("ev", "ev"), ("th", "tele_hours"), ("nrd", "nrd")):
+                    db.execute(f"CREATE TEMP VIEW {v} AS SELECT * FROM d.{t}")
+        if not db.execute("SELECT 1 FROM sqlite_temp_master WHERE name = 'lpackets'").fetchone():
+            db.execute("CREATE TEMP VIEW lpackets AS SELECT * FROM packets")   # (no late rows applied here)
     except BaseException:   # setup failed part way: don't leak the connection
         db.close()
         raise
@@ -344,9 +421,11 @@ def _window(db, range_key):
 
 def _coverage(db, since, local):
     """Local-time hours ('YYYY-MM-DD HH') in which the dashboard was demonstrably logging (combined view:
-    in which any station was)."""
+    in which any station was). The radio's own reports' hours come from derived.db's tele_hours when attached."""
+    has_th = bool(db.execute("SELECT 1 FROM sqlite_temp_master WHERE name = 'th'").fetchone())
     if is_combined(db):
         hours = {r[0] for r in db.execute(
+            "SELECT DISTINCT hour FROM th WHERE node IN (SELECT id FROM _stations) AND max_ts >= ?" if has_th else
             "SELECT strftime('%Y-%m-%d %H', ts, 'unixepoch', 'localtime') FROM telemetry_full "
             "WHERE (kind='localStats' OR kind LIKE 'meshcore_%') AND node IN (SELECT id FROM _stations) AND ts >= ? GROUP BY 1",
             (since,))}
@@ -355,6 +434,7 @@ def _coverage(db, since, local):
             "WHERE ts >= ? AND (from_id IS NULL OR from_id NOT IN (SELECT id FROM _stations)) GROUP BY 1", (since,))}
         return hours
     hours = {r[0] for r in db.execute(
+        "SELECT DISTINCT hour FROM th WHERE node = ? AND max_ts >= ?" if has_th else
         "SELECT strftime('%Y-%m-%d %H', ts, 'unixepoch', 'localtime') FROM telemetry_full "
         "WHERE (kind='localStats' OR kind LIKE 'meshcore_%') AND node=? AND ts >= ? GROUP BY 1", (local, since))}
     hours |= {r[0] for r in db.execute(
@@ -425,7 +505,7 @@ def _compute(db, range_key, local, describe):
         hours = slot_hours.get((r["dow"], r["hr"]), 0)
         heat.append({"dow": r["dow"], "hour": r["hr"], "packets": r["n"], "hours": hours,
                      "perHour": r["n"] / hours if hours else None})
-    heat_cov = [{"dow": k[0], "hour": k[1], "hours": v} for k, v in slot_hours.items()]
+    heat_cov = [{"dow": k[0], "hour": k[1], "hours": v} for k, v in sorted(slot_hours.items())]
 
     # ---- nodes
     first_seen_ever = {r[0]: r[1] for r in q("SELECT from_id, MIN(ts) FROM packets WHERE from_id IS NOT NULL GROUP BY from_id")}
@@ -480,7 +560,8 @@ def _compute(db, range_key, local, describe):
                        json_extract(p.raw, '$.decoded.emoji') AS emoji,
                        p.hops AS hops, p.snr AS snr
                 FROM messages m
-                LEFT JOIN packets p ON p.pkt_id = m.pkt_id AND p.from_id = m.from_id
+                LEFT JOIN lpackets p ON +p.pkt_id = m.pkt_id AND p.from_id = m.from_id
+                     AND p.ts BETWEEN m.ts - 600 AND m.ts + 600   -- logged together; lets the ts index do it (was 3.6 s)
                 WHERE m.ts >= ? ORDER BY m.ts""", since)
     by_pkt = {}
     threads = []

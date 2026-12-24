@@ -232,3 +232,27 @@ def test_groovy_mode_draws_on_graph_and_map_and_turns_off(page, demo_url):
     expect(page.locator("#vzGroovy")).to_have_attribute("aria-pressed", "false")
     expect(page.locator(".groovy-front")).to_be_hidden()
     clean(page)
+
+
+def test_lorakeet_colours_by_default_and_switch_off_in_settings(page, local):
+    url, _ = local
+    palette = "() => document.documentElement.dataset.palette"
+    topbar = "() => getComputedStyle(document.querySelector('.topbar')).backgroundColor"
+    page.goto(url + "/settings.html")
+    assert page.evaluate(palette) == "lorakeet"
+    assert page.evaluate(topbar) == "rgb(19, 41, 75)", "the logo's navy"
+    box = page.locator("#lkPalette")
+    expect(box).to_be_checked()
+    box.uncheck()  # applies at once, no Save
+    assert page.evaluate(palette) == "classic"
+    assert page.evaluate(topbar) != "rgb(19, 41, 75)"
+    expect(page.locator("#saveBar")).to_be_hidden()
+    page.goto(url + "/radio.html")  # remembered in this browser, on every page
+    assert page.evaluate(palette) == "classic"
+    page.goto(url + "/radio.html?palette=lorakeet")  # one visit, not saved
+    assert page.evaluate(palette) == "lorakeet"
+    page.goto(url + "/settings.html")
+    expect(page.locator("#lkPalette")).not_to_be_checked()
+    page.locator("#lkPalette").check()
+    assert page.evaluate(palette) == "lorakeet"
+    clean(page)

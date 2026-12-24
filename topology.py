@@ -13,11 +13,13 @@ Evidence, strongest first:
 """
 import bisect
 import json
+import threading
 from collections import defaultdict
 
 import corruption
+import derived
 import radioid
-from analytics import (OWN_FIX, _connect, alias_map, smooth_track, _coverage, _window, measured_neighbors, port_group, resolve_relay, scope_local,
+from analytics import (OWN_FIX, _connect, alias_map, is_combined, smooth_track, _coverage, _window, measured_neighbors, port_group, resolve_relay, scope_local,
                        station_ids, station_location)
 
 MEASURED = ("direct", "traceroute", "neighborinfo")
@@ -64,12 +66,38 @@ def mc_chain(r, resolve):
     return [r["from_id"]] + [resolve(h) for h in hops] + [r["at"]], hops
 
 
+_inflight = {}             # (db, range, station) -> [threading.Event, result]
+_inflight_lock = threading.Lock()
+
+
 def compute(db_path, range_key, local_id, describe):
-    db = _connect(db_path, local_id)
+    """The graph for a range. Calls arriving while the same one is being worked out wait for it and share it (the
+    Network tab's map and critical relays ask for the same graph at once). Nothing is kept afterwards. Callers only
+    read the result."""
+    key = (str(db_path), range_key, local_id)
+    with _inflight_lock:
+        job = _inflight.get(key)
+        mine = job is None
+        if mine:
+            job = _inflight[key] = [threading.Event(), None]
+    if not mine:
+        job[0].wait(600)
+        if job[1] is not None:
+            return job[1]
     try:
-        return _compute(db, range_key, scope_local(local_id) or "", describe)
+        db = _connect(db_path, local_id)
+        try:
+            out = _compute(db, range_key, scope_local(local_id) or "", describe)
+        finally:
+            db.close()
+        if mine:
+            job[1] = out
+        return out
     finally:
-        db.close()
+        if mine:
+            with _inflight_lock:
+                _inflight.pop(key, None)
+            job[0].set()
 
 
 def _compute(db, range_key, local, describe, since=None, collect=None):
@@ -98,42 +126,19 @@ def _compute(db, range_key, local, describe, since=None, collect=None):
             if end in tracks:
                 e["where"].setdefault(end, []).append(locate(end, ts))
 
-    # Receptions mined from the firmware debug log (rx_hops) see every copy, duplicates included; the
-    # packets table sees the first copy the firmware passed to us. Use both, but skip a packet-based
-    # observation when a reception with the same sender, relay byte and hop count was logged within a
-    # few seconds: that's the same transmission. (Neither table stores a packet id, so match on these.)
-    rx = q("SELECT from_id, relay, hops, snr, ts, pkt_id, COALESCE(station, ?) AS at FROM rx_hops WHERE ts >= ?",
-           local, since - 60)
-    rx_index = defaultdict(list)
-    rx_ids = set()
-    for r in rx:
-        rx_index[(r["from_id"], r["hops"], r["at"])].append((r["ts"], r["relay"]))
-        if r["pkt_id"] is not None:
-            rx_ids.add((r["from_id"], r["pkt_id"], r["at"]))
-
-    def mined(frm, hops, ts, relay=None, pkt_id=None, at=None):
-        at = at or local
-        if pkt_id is not None and (frm, pkt_id, at) in rx_ids:
-            return True  # exact: the same packet was mined from that station's reception log
-        return any(abs(t - ts) <= 5 and (relay is None or rl == relay) for t, rl in rx_index.get((frm, hops, at), ()))
-
-    # measured links recorded as they happened (direct receptions, traceroute hops, neighbor reports)
-    for r in q("SELECT a, b, source, snr, ts FROM links WHERE ts >= ?", since):
-        if r["source"] == "direct" and mined(r["a"], 0, r["ts"], at=r["b"]):
-            continue  # the same 0-hop reception is counted from rx_hops below
-        add(r["a"], r["b"], r["source"], r["snr"], r["ts"])
-
     # relay inference, only when the 1-byte relay ID maps to exactly one known node. Resolved against the
     # neighbours of the station that heard it (a relay must be in THAT station's range).
     resolvers = {}
     ambiguous = unknown = by_link = 0
 
-    def relay_evidence(frm, relay, hops, snr, ts, at=None):
+    def relay_evidence(frm, relay, hops, snr, ts, at=None, resolved=None):
         nonlocal ambiguous, unknown, by_link
         at = at or local
-        if at not in resolvers:
-            resolvers[at] = relay_resolver(db, at)
-        relayer, how = resolvers[at](relay)
+        if resolved is None:
+            if at not in resolvers:
+                resolvers[at] = relay_resolver(db, at)
+            resolved = resolvers[at](relay)
+        relayer, how = resolved
         if relayer is None:
             if how == "unknown":
                 unknown += 1
@@ -146,22 +151,70 @@ def _compute(db, range_key, local, describe, since=None, collect=None):
         if hops == 1 and relayer != frm:
             add(frm, relayer, "relay", None, ts)  # one hop: the sender was heard by the relayer
 
-    for r in q("SELECT from_id, relay, hops, snr, ts, pkt_id, COALESCE(station, ?) AS at FROM packets WHERE ts >= ? "
-               "AND hops >= 1 AND relay IS NOT NULL AND from_id != COALESCE(station, ?)", local, since, local):
-        if not mined(r["from_id"], r["hops"], r["ts"], r["relay"], r["pkt_id"], r["at"]):
-            relay_evidence(r["from_id"], r["relay"], r["hops"], r["snr"], r["ts"], r["at"])
-
     rx_rows = 0
-    for r in rx:
-        if r["ts"] < since:
-            continue
-        rx_rows += 1
-        if r["hops"] == 0:
-            if r["from_id"] != r["at"]:
-                add(r["from_id"], r["at"], "direct", r["snr"], r["ts"])  # the station heard the originator itself
-        elif r["hops"] is not None and r["relay"] is not None:
-            relay_evidence(r["from_id"], r["relay"], r["hops"], r["snr"], r["ts"], r["at"])
-    rx_start = min((r["ts"] for r in rx), default=None)
+    if derived.attached(db):
+        # derived.db (derived.py): every observation once, its relay byte resolved when it was logged, packet/link
+        # observations a reception already counts marked `mined`. Same order as below: links, packets, receptions.
+        # combined: a station hearing another station's own radio is left out of the receptions, so a direct link
+        # that such a reception "mined" still counts (as it did when matched against the combined receptions)
+        other = (" OR (origin = 'link' AND a IN (SELECT id FROM _stations) AND a != b)") if is_combined(db) else ""
+        for r in q("SELECT origin, station, ts, from_id, hops, relay, snr, relayer, how, a, b, source FROM ev WHERE ts >= ? "
+                   f"AND (mined = 0{other}) ORDER BY CASE origin WHEN 'link' THEN 0 WHEN 'pkt' THEN 1 ELSE 2 END, ts", since):
+            o, at = r["origin"], r["station"] or local
+            if o == "link":
+                add(r["a"], r["b"], r["source"], r["snr"], r["ts"])
+                continue
+            if o == "rx":
+                rx_rows += 1
+                if r["hops"] == 0:
+                    if r["from_id"] != at:
+                        add(r["from_id"], at, "direct", r["snr"], r["ts"])
+                    continue
+                if r["hops"] is None or r["relay"] is None:
+                    continue
+            relay_evidence(r["from_id"], r["relay"], r["hops"], r["snr"], r["ts"], at, resolved=(r["relayer"], r["how"]))
+        rx_start = q("SELECT MIN(ts) FROM ev WHERE origin = 'rx' AND ts >= ?", since - 60)[0][0]
+    else:
+        # Receptions mined from the firmware debug log (rx_hops) see every copy, duplicates included; the
+        # packets table sees the first copy the firmware passed to us. Use both, but skip a packet-based
+        # observation when a reception with the same sender, relay byte and hop count was logged within a
+        # few seconds: that's the same transmission. (Neither table stores a packet id, so match on these.)
+        rx = q("SELECT from_id, relay, hops, snr, ts, pkt_id, COALESCE(station, ?) AS at FROM rx_hops WHERE ts >= ?",
+               local, since - 60)
+        rx_index = defaultdict(list)
+        rx_ids = set()
+        for r in rx:
+            rx_index[(r["from_id"], r["hops"], r["at"])].append((r["ts"], r["relay"]))
+            if r["pkt_id"] is not None:
+                rx_ids.add((r["from_id"], r["pkt_id"], r["at"]))
+
+        def mined(frm, hops, ts, relay=None, pkt_id=None, at=None):
+            at = at or local
+            if pkt_id is not None and (frm, pkt_id, at) in rx_ids:
+                return True  # exact: the same packet was mined from that station's reception log
+            return any(abs(t - ts) <= 5 and (relay is None or rl == relay) for t, rl in rx_index.get((frm, hops, at), ()))
+
+        # measured links recorded as they happened (direct receptions, traceroute hops, neighbor reports)
+        for r in q("SELECT a, b, source, snr, ts FROM links WHERE ts >= ?", since):
+            if r["source"] == "direct" and mined(r["a"], 0, r["ts"], at=r["b"]):
+                continue  # the same 0-hop reception is counted from rx_hops below
+            add(r["a"], r["b"], r["source"], r["snr"], r["ts"])
+
+        for r in q("SELECT from_id, relay, hops, snr, ts, pkt_id, COALESCE(station, ?) AS at FROM packets WHERE ts >= ? "
+                   "AND hops >= 1 AND relay IS NOT NULL AND from_id != COALESCE(station, ?)", local, since, local):
+            if not mined(r["from_id"], r["hops"], r["ts"], r["relay"], r["pkt_id"], r["at"]):
+                relay_evidence(r["from_id"], r["relay"], r["hops"], r["snr"], r["ts"], r["at"])
+
+        for r in rx:
+            if r["ts"] < since:
+                continue
+            rx_rows += 1
+            if r["hops"] == 0:
+                if r["from_id"] != r["at"]:
+                    add(r["from_id"], r["at"], "direct", r["snr"], r["ts"])  # the station heard the originator itself
+            elif r["hops"] is not None and r["relay"] is not None:
+                relay_evidence(r["from_id"], r["relay"], r["hops"], r["snr"], r["ts"], r["at"])
+        rx_start = min((r["ts"] for r in rx), default=None)
 
     # MeshCore receptions: each names the repeaters it came through (key prefixes, resolved only when unambiguous).
     # A heard-direct advert is a measured link; a path's links are inferred (a short prefix stands for the radio).

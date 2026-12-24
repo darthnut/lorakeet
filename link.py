@@ -12,6 +12,7 @@ import queue
 import threading
 import time
 
+import stalls
 from store import dumps
 
 log = logging.getLogger("meshdash")
@@ -65,6 +66,7 @@ class RadioLink:
             try:
                 if self.connected and not self.paused and time.monotonic() - self.last_rx > self.WATCHDOG_S:
                     log.warning("no data from radio for %d s; reconnecting", self.WATCHDOG_S)
+                    stalls.dump(f"radio {self.port} silent for {self.WATCHDOG_S} s", force=True)
                     self.event("watchdog", silent_s=self.WATCHDOG_S)
                     self.drop_link()
                 if not self.connected and not self.paused:

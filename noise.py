@@ -32,6 +32,10 @@ RESTARTS_WARN = 8            # radio restarts in a day that are never normal
 
 def _readings(db, station):
     """[(ts, noise dBm | None, bad, rx, uptime_s)] from a station radio's own reports, oldest first."""
+    if db.execute("SELECT 1 FROM sqlite_temp_master WHERE name = 'nrd'").fetchone():   # parsed once, in derived.db
+        return [(ts, nf if isinstance(nf, (int, float)) and nf > NOT_MEASURED_DBM else None, bad, rx, up)
+                for ts, nf, bad, rx, up in db.execute("SELECT ts, nf, bad, rx, up FROM nrd WHERE node = ? ORDER BY ts, src",
+                                                      (station,))]
     out = []
     for ts, kind, data in db.execute(
             "SELECT ts, kind, data FROM telemetry_full WHERE node = ? AND kind IN "

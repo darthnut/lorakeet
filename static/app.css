@@ -45,6 +45,43 @@
   --link: rgba(57, 135, 229, .6); --shadow: 0 1px 2px rgba(0,0,0,.3), 0 4px 16px rgba(0,0,0,.35);
 }
 
+/* The Lorakeet palette (palette.js sets html[data-palette]; the default, "classic" = the neutral one above): cool
+   greys round the logo's navy #13294b, its blue as the accent, its orange for the base station. Status colours
+   (good/warning/critical) stay as they are. Dark mode: its own steps on a navy ground, not a flip. */
+:root[data-palette="lorakeet"] {
+  --bg: #eef1f8; --surface-1: #fcfdff; --surface-2: #e8ecf6; --border: #d3daea;
+  --text-primary: #0d1a30; --text-secondary: #45536e; --text-muted: #77839c;
+  --accent: #3d63dd; --series-1: #3d63dd; --recent: #7f8aa3; --stale: #c3cbdc; --base: #f08419;
+  --link: rgba(61, 99, 221, .55);
+  --lk-navy: #13294b;
+  --lk-stripe: linear-gradient(90deg, #3d63dd, #5277ec 22%, #3cb44b 40%, #ffd23f 58%, #f7b32b 70%, #ff9d2e 82%, #ff5a1f);
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-palette="lorakeet"]:not([data-theme="light"]) {
+    --bg: #0a1222; --surface-1: #111d33; --surface-2: #18263f; --border: #2a3a58;
+    --text-primary: #ffffff; --text-secondary: #c2cbe0; --text-muted: #8a96b2;
+    --accent: #5a7ff0; --series-1: #5a7ff0; --recent: #8a96b2; --stale: #3e4c68; --base: #ff9d2e;
+    --link: rgba(90, 127, 240, .6);
+  }
+}
+:root[data-palette="lorakeet"][data-theme="dark"] {
+  --bg: #0a1222; --surface-1: #111d33; --surface-2: #18263f; --border: #2a3a58;
+  --text-primary: #ffffff; --text-secondary: #c2cbe0; --text-muted: #8a96b2;
+  --accent: #5a7ff0; --series-1: #5a7ff0; --recent: #8a96b2; --stale: #3e4c68; --base: #ff9d2e;
+  --link: rgba(90, 127, 240, .6);
+}
+/* the top bar: the logo's navy with a stripe of its colours underneath, in light and dark alike. The colours are
+   set on the bar's own items, not the bar, so its pop-ups (storage, alerts) keep the page's colours. */
+[data-palette="lorakeet"] .topbar {
+  background: var(--lk-stripe) bottom / 100% 3px no-repeat, var(--lk-navy); border-bottom: 0; padding-bottom: 13px; color: #fff;
+}
+[data-palette="lorakeet"] .topbar > :not(.storepop):not(.alertpop) {
+  color-scheme: dark;  /* native controls (the station picker's list) drawn dark too */
+  --text-primary: #ffffff; --text-secondary: #c5d0ea; --text-muted: #93a3c6;
+  --surface-1: #24406f; --surface-2: rgba(255, 255, 255, .12); --border: rgba(255, 255, 255, .22); --accent: #8fa8ff;
+}
+[data-palette="lorakeet"] .pagenav a[aria-current="page"] { box-shadow: inset 0 -2px 0 #ff9d2e; }
+
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
 body {

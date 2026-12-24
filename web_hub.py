@@ -282,7 +282,9 @@ def make(mesh, store, storage, alert_engine, syncer, login, peering, pairings, h
                         if sid == mesh.local_id:
                             raise ValueError("that's this computer's own radio")
                         with store.lock:
-                            for key in ("station_meta", "sync_hub", "station_overrides"):
+                            # station_owners too: a phone's pairing keeps its other radios, and without this the
+                            # radio it let go of stayed owned by it, so another phone could never take it over
+                            for key in ("station_meta", "sync_hub", "station_overrides", "station_owners"):
                                 r = store.db.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
                                 if r:
                                     d = json.loads(r[0])
