@@ -6,6 +6,12 @@ are on the [releases page](https://github.com/darthnut/lorakeet/releases). Your 
 
 Updates never remove or rewrite data you've logged. See "Updating" in the README.
 
+## Unreleased
+
+- **Map page:** a traceroute's reply no longer gets lost when the browser tab was hidden while it arrived (the page's
+  event stream is closed then and doesn't replay) or when the server was restarted while it was pending (a row left
+  pending by a previous run is now timed out at start-up).
+
 ## 0.5.6 (2026-12-24)
 
 **New**

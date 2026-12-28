@@ -854,7 +854,13 @@ async function renderDetail(id) {
   if (!n.isLocal) {
     if (act) { $("dMsg").onclick = () => openConversation(id); $("dTrace").onclick = () => runTraceroute(id); }
     $("dStar").onclick = async (ev) => { const on = await window.meshWatch.toggle(id); ev.target.classList.toggle("on", on); ev.target.textContent = on ? "★" : "☆"; };
-    const tr = act && (S.traces.get(id) || (await fetch(`/api/traceroutes?node=${encodeURIComponent(id)}`).then((r) => r.json()))[0]);
+    // A cached pending trace may be stale: its update arrives only as a "traceroute" event on the page's stream,
+    // which closes once the browser tab has been hidden 15 s and doesn't replay what it missed. While one is
+    // pending, ask the server (it has the answer if the reply came while away).
+    let tr = act && S.traces.get(id);
+    if (act && (!tr || tr.status === "pending")) {
+      tr = (await fetch(`/api/traceroutes?node=${encodeURIComponent(id)}`).then((r) => r.json()))[0];
+    }
     if (tr && S.selected === id) { S.traces.set(id, tr); renderRoute(tr); }
   }
   lineChart($("dVolt"), res.telemetry, "voltage", { title: "Voltage (V)", unit: " V", digits: 2 });
@@ -901,7 +907,9 @@ async function load() {
 
 function connectEvents() {
   const es = { addEventListener: (type, fn) => lkEvents.on(type, fn) };  // the page's shared stream (prov.js)
-  lkEvents.onReopen(load);  // back from a hidden tab: catch up on what arrived meanwhile
+  // back from a hidden tab: catch up on what arrived meanwhile. The stream was closed while hidden, so a pending
+  // traceroute's own event could have been missed: the open node's panel re-reads its route.
+  lkEvents.onReopen(() => { load(); if (S.selected) renderDetail(S.selected); });
   es.addEventListener("status", (e) => { const was = S.status.connected; S.status = JSON.parse(e.data); renderConn(); updateCount(); if (!was && S.status.connected) load(); });
   es.addEventListener("node", (e) => {
     const n = JSON.parse(e.data); S.nodes.set(n.id, n);

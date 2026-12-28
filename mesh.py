@@ -270,6 +270,11 @@ class Mesh(RadioLink):
         for r in store.query("SELECT from_id, MAX(ts) AS ts, snr, rssi, hops FROM packets WHERE from_id IS NOT NULL "
                              f"AND {mine} GROUP BY from_id", *own):
             self.rx[r["from_id"]] = {"ts": r["ts"], "snr": r["snr"], "rssi": r["rssi"], "hops": r["hops"], "count": 0}
+        # A traceroute still "pending" from before this process started can never finish (its timer died with the
+        # process), and its node's page would wait for a reply forever: time out our own radios' ones. A pending row
+        # synced from another listening station is that station's to finish.
+        ours = "station IS NULL" + (f" OR station IN ({','.join('?' * len(own))})" if own else "")
+        store.execute(f"UPDATE traceroutes SET status='timed out' WHERE status='pending' AND ({ours})", *own)
         # latest position per node from our own log; the library's node DB doesn't always keep them
         self.pos = {r["node"]: r for r in store.query(
             "SELECT node, MAX(ts) AS ts, lat, lon, alt, precision_bits FROM positions GROUP BY node")}

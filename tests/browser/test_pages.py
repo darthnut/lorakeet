@@ -256,3 +256,37 @@ def test_lorakeet_colours_by_default_and_switch_off_in_settings(page, local):
     page.locator("#lkPalette").check()
     assert page.evaluate(palette) == "lorakeet"
     clean(page)
+
+
+def test_map_pending_traceroute_catches_up_when_its_update_was_missed(page, demo_url):
+    # The "traceroute" update only arrives on the page's event stream, which closes once the browser tab has been
+    # hidden 15 s and doesn't replay what it missed. A pending trace whose answer was missed must still resolve: the
+    # panel asks the server (and catches up when the stream reopens).
+    page.goto(demo_url + "/")
+    expect(page.locator("#nodelist li[data-id]").first).to_be_visible()
+    nid = page.evaluate("() => [...S.nodes.values()].find((n) => !n.isLocal && n.protocol !== 'meshcore').id")
+    answered = [{
+        "ts": 1700000000, "target": nid, "status": "ok", "origin": "manual", "done_ts": 1700000005,
+        "forward": [{"id": "!00000000", "snr": None, "name": "Origin"}, {"id": nid, "snr": -4.5, "name": "Target"}],
+        "back": [{"id": nid, "snr": None, "name": "Target"}, {"id": "!00000000", "snr": -6.0, "name": "Origin"}],
+    }]
+    page.route("**/api/traceroute", lambda r: r.fulfill(json={
+        "target": nid, "status": "pending", "hopLimit": 3, "ts": 1700000000}))
+    page.route("**/api/traceroutes?*", lambda r: r.fulfill(json=answered))
+    page.locator(f'#nodelist li[data-id="{nid}"]').click()
+    page.locator("#dTrace").click()
+    expect(page.locator("#dRoute")).to_contain_text("waiting for a reply")
+
+    # the tab was hidden and shown again: the stream closed (pagehide) and reopened (visibilitychange), and the reply
+    # landed in between, so no "traceroute" event ever arrived
+    page.evaluate("() => { window.dispatchEvent(new Event('pagehide'));"
+                  " document.dispatchEvent(new Event('visibilitychange')); }")
+    expect(page.locator("#dRoute")).to_contain_text("Direct both ways")
+
+    # and the same when the node is opened again from the list (the cached pending trace is re-checked)
+    page.locator("#dTrace").click()
+    expect(page.locator("#dRoute")).to_contain_text("waiting for a reply")
+    page.locator('.tabs button[data-tab="nodes"]').click()
+    page.locator(f'#nodelist li[data-id="{nid}"]').click()
+    expect(page.locator("#dRoute")).to_contain_text("Direct both ways")
+    clean(page)
