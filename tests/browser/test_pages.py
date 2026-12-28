@@ -27,6 +27,19 @@ def test_map_lists_the_radios_and_opens_one(page, demo_url):
     clean(page)
 
 
+def test_map_traceroute_shows_the_servers_wait(page, demo_url):
+    # A pending traceroute shows the wait the server sets (TRACEROUTE_TIMEOUT_S), not one worked out from hopLimit.
+    page.goto(demo_url + "/")
+    expect(page.locator("#nodelist li[data-id]").first).to_be_visible()
+    nid = page.evaluate("() => [...S.nodes.values()].find((n) => !n.isLocal && n.protocol !== 'meshcore').id")
+    page.route("**/api/traceroute", lambda r: r.fulfill(json={
+        "target": nid, "status": "pending", "hopLimit": 3, "timeout": 60, "ts": 1700000000}))
+    page.locator(f'#nodelist li[data-id="{nid}"]').click()
+    page.locator("#dTrace").click()
+    expect(page.locator("#dRoute")).to_contain_text("waiting for a reply (up to 60 s)")
+    clean(page)
+
+
 def test_analytics_overview_and_a_node_page(page, demo_url):
     page.goto(demo_url + "/analytics.html#overview")
     expect(page.locator("#kpis")).to_contain_text("Packets heard")

@@ -771,7 +771,7 @@ function renderRoute(tr) {
   routeLayer.clearLayers();
   const btn = $("dTrace");
   if (tr.status === "pending") {
-    el.innerHTML = `<div class="pending">Tracing… waiting for a reply (up to ${30 * (tr.hopLimit || 3)} s)</div>`;
+    el.innerHTML = `<div class="pending">Tracing… waiting for a reply${tr.timeout ? ` (up to ${tr.timeout} s)` : ""}</div>`;
     if (btn) btn.disabled = true;
     return;
   }

@@ -6,6 +6,12 @@ are on the [releases page](https://github.com/darthnut/lorakeet/releases). Your 
 
 Updates never remove or rewrite data you've logged. See "Updating" in the README.
 
+## Unreleased
+
+- **Traceroutes:** requests now ask for acknowledgement, as the firmware's own traceroute does, so the mesh retries
+  one that isn't heard and the radio reports a failure when it gives up; the dashboard waits at most a minute for
+  the reply (was 30 seconds for every allowed hop: 90 seconds to 3.5 minutes).
+
 ## 0.5.6 (2026-12-24)
 
 **New**

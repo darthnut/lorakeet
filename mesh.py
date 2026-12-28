@@ -126,11 +126,16 @@ def arrival_of(packet):
     return "unknown"
 BROADCAST = "^all"
 MAX_TEXT_BYTES = 200
+# The firmware allows one traceroute every 30 s: be a good neighbour on a shared channel.
 TRACEROUTE_COOLDOWN_S = 30
+# How long the dashboard waits for a reply before it gives up on a traceroute. A failure is usually reported sooner:
+# with want_ack the radio sends a unicast up to five times, then a MAX_RETRANSMIT routing error. This timer covers
+# a reply lost after the request got through.
+TRACEROUTE_TIMEOUT_S = 60
 # A message our radio gave up on (no relay heard after its retries) but then heard rebroadcast this soon after
 # sending: "relayed (late)" (Mesh._late_relay). The same window as the "no ack" timer.
 LATE_RELAY_S = 90
-LATE_UPGRADABLE = ("failed: max retransmit", "no ack")  # firmware rate-limits traceroutes too; be a good neighbour on a shared channel
+LATE_UPGRADABLE = ("failed: max retransmit", "no ack")
 UNKNOWN_HOP = 0xFFFFFFFF
 UNK_SNR = -128
 
@@ -985,11 +990,14 @@ class Mesh(RadioLink):
                                           source="traceroute")
             finish("ok", forward, back)
 
+        # wantAck: a traceroute asks for acknowledgement (the firmware's own traceroute sets it, and the reply copies
+        # it from the request), so the mesh retries a unicast until one is heard, then reports MAX_RETRANSMIT.
         iface.sendData(mesh_pb2.RouteDiscovery(), destinationId=target,
-                            portNum=portnums_pb2.PortNum.TRACEROUTE_APP, wantResponse=True,
+                            portNum=portnums_pb2.PortNum.TRACEROUTE_APP, wantResponse=True, wantAck=True,
                             onResponse=on_response, channelIndex=0, hopLimit=hop_limit)
-        threading.Timer(30 * hop_limit, lambda: finish("timed out")).start()
-        return {"target": target, "status": "pending", "hopLimit": hop_limit, "ts": started}
+        threading.Timer(TRACEROUTE_TIMEOUT_S, lambda: finish("timed out")).start()
+        return {"target": target, "status": "pending", "hopLimit": hop_limit, "timeout": TRACEROUTE_TIMEOUT_S,
+                "ts": started}
 
     @staticmethod
     def _hops(start, middle, end, snrs):
@@ -1008,7 +1016,8 @@ class Mesh(RadioLink):
             if not path:
                 return None
             return [{**h, "name": self.name(h["id"]) if h["id"] else "unknown relay"} for h in path]
-        return {**r, "forward": named(r.get("forward")), "back": named(r.get("back"))}
+        return {**r, "forward": named(r.get("forward")), "back": named(r.get("back")),
+                "timeout": TRACEROUTE_TIMEOUT_S}   # so the page can show how long a pending one waits
 
     # -- serialization
     def describe(self, nid):
