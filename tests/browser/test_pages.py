@@ -27,6 +27,53 @@ def test_map_lists_the_radios_and_opens_one(page, demo_url):
     clean(page)
 
 
+def test_map_show_boxes_remember_their_state(page, demo_url):
+    page.goto(demo_url + "/")
+    expect(page.locator("#nodelist li[data-id]").first).to_be_visible()
+    links = page.locator('#map .leaflet-overlay-pane path[stroke-width="2"]')
+    for box in ("#showLinks", "#showStale", "#showEst"):
+        expect(page.locator(box)).to_be_checked()                 # all on at first
+    expect(links.first).to_be_attached()                           # the link lines are drawn
+    for box in ("#showLinks", "#showStale", "#showEst"):
+        page.locator(box).uncheck()
+    expect(links).to_have_count(0)
+    page.reload()
+    expect(page.locator("#nodelist li[data-id]").first).to_be_visible()
+    for box in ("#showLinks", "#showStale", "#showEst"):
+        expect(page.locator(box)).not_to_be_checked()              # still off after a reload
+    expect(links).to_have_count(0)                                 # and the link lines stay hidden
+    page.locator("#showLinks").check()
+    expect(links.first).to_be_attached()                           # ticking Links brings them back
+    page.locator("#showStale").check()
+    page.reload()
+    expect(page.locator("#nodelist li[data-id]").first).to_be_visible()
+    expect(page.locator("#showLinks")).to_be_checked()             # each box remembered on its own
+    expect(page.locator("#showStale")).to_be_checked()
+    expect(page.locator("#showEst")).not_to_be_checked()
+    clean(page)
+
+
+def test_map_basemap_choice_is_remembered(page, demo_url):
+    page.goto(demo_url + "/")
+    expect(page.locator("#nodelist li[data-id]").first).to_be_visible()
+    expect(page.locator('#basemap button[data-layer="map"]')).to_have_class("on")
+    page.locator('#basemap button[data-layer="topo"]').click()
+    expect(page.locator('#basemap button[data-layer="topo"]')).to_have_class("on")
+    expect(page.locator("#map img.leaflet-tile").first).to_have_attribute("src", re.compile("opentopomap"))
+    page.reload()
+    expect(page.locator("#nodelist li[data-id]").first).to_be_visible()
+    expect(page.locator('#basemap button[data-layer="topo"]')).to_have_class("on")     # still Terrain after a reload
+    expect(page.locator('#basemap button[data-layer="map"]')).not_to_have_class("on")
+    expect(page.locator("#map img.leaflet-tile").first).to_have_attribute("src", re.compile("opentopomap"))
+    # Satellite isn't offered with the default tiles (OpenStreetMap): a saved Satellite choice shows the plain map
+    page.evaluate("localStorage.setItem('meshdash.basemap', 'sat')")
+    page.reload()
+    expect(page.locator("#nodelist li[data-id]").first).to_be_visible()
+    expect(page.locator('#basemap button[data-layer="sat"]')).to_be_hidden()
+    expect(page.locator('#basemap button[data-layer="map"]')).to_have_class("on")
+    clean(page)
+
+
 def test_analytics_overview_and_a_node_page(page, demo_url):
     page.goto(demo_url + "/analytics.html#overview")
     expect(page.locator("#kpis")).to_contain_text("Packets heard")

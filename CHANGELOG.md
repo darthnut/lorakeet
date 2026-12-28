@@ -6,6 +6,11 @@ are on the [releases page](https://github.com/darthnut/lorakeet/releases). Your 
 
 Updates never remove or rewrite data you've logged. See "Updating" in the README.
 
+## Unreleased
+
+- **Map page:** the Map / Terrain / Satellite basemap and the Links, Stale and Estimated show/hide boxes now keep
+  their setting across reloads, per browser (like the other view preferences).
+
 ## 0.5.6 (2026-12-24)
 
 **New**

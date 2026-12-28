@@ -42,7 +42,14 @@ window.LK_CFG_READY.then(() => { if (!S.fitted) map.setView(...fallbackView()); 
 const dark = matchMedia("(prefers-color-scheme: dark)");
 // tile layers come from prov.js (OpenStreetMap-based by default; Esri when configured), built per provider
 let tiles = {}, tilesFor = null;
-let basemap = "map", currentTiles = null;
+// The basemap chosen (Map / Terrain / Satellite) is remembered across reloads, per browser (localStorage, like
+// the other view preferences).
+const BASEMAPS = ["map", "topo", "sat"];
+let basemap = (() => { try { const s = localStorage.getItem("meshdash.basemap"); return BASEMAPS.includes(s) ? s : "map"; } catch { return "map"; } })();
+let currentTiles = null;
+// The chosen basemap where this tiles provider has it (Satellite needs the Esri tiles), else the plain map. The
+// saved choice is kept, so a saved Satellite works once the config's Esri tiles arrive (they load after first use).
+const shownBasemap = () => (basemap === "map" || tiles[basemap] ? basemap : "map");
 function applyTiles() {
   const p = lkTilesProvider();
   if (p !== tilesFor) {  // first run, or the config arrived and changed the provider
@@ -50,10 +57,11 @@ function applyTiles() {
     tiles = { light: lkTiles("light"), dark: lkTiles("dark"), topo: lkTiles("topo"), sat: lkTiles("sat") };
     const satBtn = document.querySelector('#basemap [data-layer="sat"]');
     if (satBtn) satBtn.hidden = !tiles.sat;
-    if (!tiles[basemap] && basemap !== "map") basemap = "map";
     if (currentTiles) { map.removeLayer(currentTiles); currentTiles = null; }
   }
-  const t = basemap === "map" ? (dark.matches ? tiles.dark : tiles.light) : tiles[basemap];
+  const b = shownBasemap();
+  for (const x of $("basemap").children) x.classList.toggle("on", x.dataset.layer === b);  // the lit button = what's shown
+  const t = b === "map" ? (dark.matches ? tiles.dark : tiles.light) : tiles[b];
   if (t === currentTiles) return;
   if (currentTiles) map.removeLayer(currentTiles);
   currentTiles = t.addTo(map);
@@ -64,15 +72,29 @@ dark.addEventListener("change", applyTiles);
 $("basemap").addEventListener("click", (e) => {
   const b = e.target.closest("button"); if (!b) return;
   basemap = b.dataset.layer;
-  for (const x of $("basemap").children) x.classList.toggle("on", x === b);
+  try { localStorage.setItem("meshdash.basemap", basemap); } catch { /* storage blocked */ }
   applyTiles();
 });
 
 const linkLayer = L.layerGroup().addTo(map);
 const circleLayer = L.layerGroup().addTo(map);
 const routeLayer = L.layerGroup().addTo(map);
-$("showLinks").addEventListener("change", (e) => (e.target.checked ? linkLayer.addTo(map) : map.removeLayer(linkLayer)));
-$("showStale").addEventListener("change", renderMarkers);
+// The show/hide boxes (Links, Stale, Estimated) remember their setting across reloads, per browser: stored next to
+// the other view preferences (localStorage; storage blocked or nothing saved keeps the default, on).
+function rememberBox(id, onChange) {
+  const el = $(id);
+  try {
+    const saved = localStorage.getItem("meshdash." + id);
+    if (saved !== null) el.checked = saved === "1";
+  } catch { /* storage blocked */ }
+  el.addEventListener("change", () => {
+    try { localStorage.setItem("meshdash." + id, el.checked ? "1" : "0"); } catch { /* storage blocked */ }
+    onChange();
+  });
+}
+rememberBox("showLinks", () => ($("showLinks").checked ? linkLayer.addTo(map) : map.removeLayer(linkLayer)));
+if (!$("showLinks").checked) map.removeLayer(linkLayer);  // saved off: start with the link lines hidden
+rememberBox("showStale", renderMarkers);
 // Meshtastic and MeshCore radios side by side (a hub, or a station that changed radios): which to show. Defaults to
 // the station's own kind on a MeshCore station and both on a Meshtastic one; the switch only appears with both.
 const protoOf = (n) => (n && n.protocol) || "meshtastic";
@@ -99,7 +121,7 @@ $("proto").addEventListener("click", (e) => {
   try { localStorage.setItem("meshdash.proto", b.dataset.p); } catch { /* storage blocked */ }
   renderProto(); renderMarkers(); renderList(); renderStats(); filterFeed();
 });
-$("showEst").addEventListener("change", renderMarkers);
+rememberBox("showEst", renderMarkers);
 S.est = new Map();
 async function loadEstimates() {
   try {
