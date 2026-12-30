@@ -65,7 +65,7 @@ const SECTIONS = [
     fields: [
       { s: "map", k: "center", type: "latlon", label: "Start the map at", help: "Before any radio has shared a position. Empty = a view of the world." },
       { s: "map", k: "zoom", type: "num", step: 1, min: 1, max: 18, label: "…zoomed to", help: "1 = the world, 10 = a city, 15 = streets." },
-      { s: "map", k: "tiles", type: "select", label: "Map tiles", options: [["osm", "OpenStreetMap and OpenTopoMap"], ["esri", "Esri, with satellite imagery (Esri's terms apply)"]] },
+      { s: "map", k: "tiles", type: "select", label: "Map tiles", options: [["osm", "OpenStreetMap and OpenTopoMap"], ["esri", "Esri, with satellite and Hybrid basemaps (Esri's terms apply)"]] },
     ] },
   { id: "base", title: "Base station", src: "toml", about: "A radio to feature on the map and watch by default, e.g. your rooftop node.",
     fields: [

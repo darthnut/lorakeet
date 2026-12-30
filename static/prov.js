@@ -117,18 +117,31 @@ window.LK_CFG = { map: { center: [], zoom: 10 }, base: {} };
 // tiles through a CSS filter, .lk-dark-tiles in app.css) and OpenTopoMap terrain; both keyless and free with
 // attribution for light use (tile.openstreetmap.org's usage policy applies). CARTO's styles now need an API
 // key (they return an "API KEY REQUIRED" image), so they're not used. [map] tiles = "esri" uses Esri's tiles
-// instead (their terms apply), the only option that includes satellite imagery.
-// kind: "light" | "dark" | "topo" | "sat"; returns null for "sat" when there's no imagery provider.
+// instead (their terms apply), the only option with imagery: Satellite, and Hybrid (the imagery with roads and place
+// labels on top).
+// kind: "light" | "dark" | "topo" | "sat" | "hybrid"; "sat" and "hybrid" are null when there's no imagery provider.
 const OSM_A = '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 window.lkTilesProvider = () => (window.LK_CFG?.map?.tiles === "esri" ? "esri" : "osm");
 window.lkTiles = (kind) => {
   if (lkTilesProvider() === "esri") {
-    const e = (svc, a) => L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/${svc}/MapServer/tile/{z}/{y}/{x}`, { maxZoom: 19, attribution: a });
+    const e = (svc, a, opts) => L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/${svc}/MapServer/tile/{z}/{y}/{x}`, { maxZoom: 19, attribution: a, ...opts });
+    // The imagery tiles (Satellite, and the base under Hybrid's roads) carry .lk-imagery: the tone filter in
+    // app.css that lifts World_Imagery out of the washed-out look it has from z12 in
+    const imagery = () => e("World_Imagery", "Imagery © Esri, Maxar, Earthstar Geographics", { className: "lk-imagery" });
     return {
       light: () => e("Canvas/World_Light_Gray_Base", "Tiles © Esri — Esri, HERE, Garmin, © OSM contributors"),
       dark: () => e("Canvas/World_Dark_Gray_Base", "Tiles © Esri — Esri, HERE, Garmin, © OSM contributors"),
       topo: () => e("World_Topo_Map", "Tiles © Esri — Esri, HERE, Garmin, USGS, © OSM contributors"),
-      sat: () => e("World_Imagery", "Imagery © Esri, Maxar, Earthstar Geographics"),
+      sat: imagery,
+      // Hybrid: satellite imagery with Esri's road and place-label reference services drawn over it; the reduced
+      // opacity keeps those overlays lighter than the imagery under them, and the roads go through the
+      // #lk-thin-roads filter (index.html, .lk-thin-roads in app.css) to take the stroke weight down a notch —
+      // the tiles are raster, so a filter on their alpha is as near to thinner lines as they come
+      hybrid: () => L.layerGroup([
+        imagery(),
+        e("Reference/World_Transportation", "Roads © Esri — Esri, HERE, Garmin, © OSM contributors", { opacity: 0.4, className: "lk-thin-roads" }),
+        e("Reference/World_Boundaries_and_Places", "Places © Esri — Esri, HERE, Garmin", { opacity: 0.8 }),
+      ]),
     }[kind]();
   }
   const osm = (className) => L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
@@ -139,6 +152,7 @@ window.lkTiles = (kind) => {
     topo: () => L.tileLayer("https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png",
       { maxZoom: 17, attribution: `Map data: ${OSM_A}, SRTM | Map style: © <a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA)` }),
     sat: () => null,
+    hybrid: () => null,
   }[kind]();
 };
 // the plain background map for the current colour scheme

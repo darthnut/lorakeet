@@ -6,6 +6,17 @@ are on the [releases page](https://github.com/darthnut/lorakeet/releases). Your 
 
 Updates never remove or rewrite data you've logged. See "Updating" in the README.
 
+## Unreleased
+
+- **Map page:** the Map / Terrain / Satellite basemap and the Links, Stale and Estimated show/hide boxes now keep
+  their setting across reloads, per browser (like the other view preferences).
+- **Map page:** a **Hybrid** basemap (satellite imagery with roads and place labels), offered with the Esri tiles
+  like Satellite (`[map] tiles = "esri"`). Its road tiles are drawn a little thinner and lighter so the imagery shows
+  through.
+- **Map page:** Esri's satellite imagery (Satellite and Hybrid) gets its contrast, brightness and colour balance
+  tuned per zoom from z12 up: the flat, blue-cast tiles come back to natural greens, with roofs and roads left
+  neutral.
+
 ## 0.5.6 (2026-12-24)
 
 **New**

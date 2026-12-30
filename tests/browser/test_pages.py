@@ -27,6 +27,118 @@ def test_map_lists_the_radios_and_opens_one(page, demo_url):
     clean(page)
 
 
+def test_map_show_boxes_remember_their_state(page, demo_url):
+    page.goto(demo_url + "/")
+    expect(page.locator("#nodelist li[data-id]").first).to_be_visible()
+    links = page.locator('#map .leaflet-overlay-pane path[stroke-width="2"]')
+    for box in ("#showLinks", "#showStale", "#showEst"):
+        expect(page.locator(box)).to_be_checked()                 # all on at first
+    expect(links.first).to_be_attached()                           # the link lines are drawn
+    for box in ("#showLinks", "#showStale", "#showEst"):
+        page.locator(box).uncheck()
+    expect(links).to_have_count(0)
+    page.reload()
+    expect(page.locator("#nodelist li[data-id]").first).to_be_visible()
+    for box in ("#showLinks", "#showStale", "#showEst"):
+        expect(page.locator(box)).not_to_be_checked()              # still off after a reload
+    expect(links).to_have_count(0)                                 # and the link lines stay hidden
+    page.locator("#showLinks").check()
+    expect(links.first).to_be_attached()                           # ticking Links brings them back
+    page.locator("#showStale").check()
+    page.reload()
+    expect(page.locator("#nodelist li[data-id]").first).to_be_visible()
+    expect(page.locator("#showLinks")).to_be_checked()             # each box remembered on its own
+    expect(page.locator("#showStale")).to_be_checked()
+    expect(page.locator("#showEst")).not_to_be_checked()
+    clean(page)
+
+
+def test_map_basemap_choice_is_remembered(page, demo_url):
+    page.goto(demo_url + "/")
+    expect(page.locator("#nodelist li[data-id]").first).to_be_visible()
+    expect(page.locator('#basemap button[data-layer="map"]')).to_have_class("on")
+    page.locator('#basemap button[data-layer="topo"]').click()
+    expect(page.locator('#basemap button[data-layer="topo"]')).to_have_class("on")
+    expect(page.locator("#map img.leaflet-tile").first).to_have_attribute("src", re.compile("opentopomap"))
+    page.reload()
+    expect(page.locator("#nodelist li[data-id]").first).to_be_visible()
+    expect(page.locator('#basemap button[data-layer="topo"]')).to_have_class("on")     # still Terrain after a reload
+    expect(page.locator('#basemap button[data-layer="map"]')).not_to_have_class("on")
+    expect(page.locator("#map img.leaflet-tile").first).to_have_attribute("src", re.compile("opentopomap"))
+    # Satellite isn't offered with the default tiles (OpenStreetMap): a saved Satellite choice shows the plain map
+    page.evaluate("localStorage.setItem('meshdash.basemap', 'sat')")
+    page.reload()
+    expect(page.locator("#nodelist li[data-id]").first).to_be_visible()
+    expect(page.locator('#basemap button[data-layer="sat"]')).to_be_hidden()
+    expect(page.locator('#basemap button[data-layer="map"]')).to_have_class("on")
+    clean(page)
+
+
+def test_map_hybrid_basemap_comes_with_esri_tiles(page, demo_url):
+    # Hybrid is Esri imagery with roads and place labels: like Satellite, it needs [map] tiles = "esri". With the
+    # default OpenStreetMap tiles it isn't offered, and a saved Hybrid choice shows the plain map.
+    page.goto(demo_url + "/")
+    expect(page.locator("#nodelist li[data-id]").first).to_be_visible()
+    expect(page.locator('#basemap button[data-layer="hybrid"]')).to_be_hidden()
+    page.evaluate("localStorage.setItem('meshdash.basemap', 'hybrid')")
+    page.reload()
+    expect(page.locator("#nodelist li[data-id]").first).to_be_visible()
+    expect(page.locator('#basemap button[data-layer="map"]')).to_have_class("on")
+
+    def esri_config(route):
+        resp = route.fetch()
+        cfg = resp.json()
+        cfg["map"]["tiles"] = "esri"      # the server's own config, as an install with Esri tiles would report it
+        route.fulfill(response=resp, json=cfg)
+
+    page.route("**/api/config", esri_config)
+    page.reload()
+    expect(page.locator("#nodelist li[data-id]").first).to_be_visible()
+    expect(page.locator('#basemap button[data-layer="hybrid"]')).to_be_visible()
+    expect(page.locator('#basemap button[data-layer="hybrid"]')).to_have_class("on")    # the saved choice applies
+    srcs = page.eval_on_selector_all("#map img.leaflet-tile", "els => els.map(e => e.src)")
+    assert any("World_Imagery" in s for s in srcs)
+    assert any("Reference/World_Transportation" in s for s in srcs)
+    # the road tiles carry the thin-road class, and the SVG filter its CSS names is on the page (a filter that isn't
+    # there would stop the layer drawing at all)
+    expect(page.locator(".leaflet-layer.lk-thin-roads img.leaflet-tile").first).to_have_attribute(
+        "src", re.compile("Reference/World_Transportation"))
+    expect(page.locator("#lk-thin-roads")).to_have_count(1)
+    # the imagery under them carries the tone filter: the World_Imagery tiles get the .lk-imagery class, and the
+    # colour-balance filter its CSS names is on the page (a url() that names nothing would stop the layer drawing)
+    expect(page.locator(".leaflet-layer.lk-imagery img.leaflet-tile").first).to_have_attribute(
+        "src", re.compile("World_Imagery"))
+    expect(page.locator("#lk-imagery-wb")).to_have_count(1)
+    # the colour balance itself: green up, blue down, in the shadows and middle tones
+    expect(page.locator("#lk-imagery-wb feFuncG")).to_have_attribute("exponent", "0.90")
+    expect(page.locator("#lk-imagery-wb feFuncB")).to_have_attribute("exponent", "1.32")
+    # from z17 up the tiles switch to a cooler, brighter capture: same green lift, a steeper blue curve, and a
+    # ladder row that leaves the tiles darker than the other rows do
+    expect(page.locator("#lk-imagery-wb-deep")).to_have_count(1)
+    expect(page.locator("#lk-imagery-wb-deep feFuncG")).to_have_attribute("exponent", "0.92")
+    expect(page.locator("#lk-imagery-wb-deep feFuncB")).to_have_attribute("exponent", "1.80")
+    # the tone follows the zoom (app.js IMAGERY_TONE): off where the tiles are already dark overview greens, its own
+    # contrast and brightness from z12 up, and the deeper balance from z17 up
+    layer = page.locator(".leaflet-layer.lk-imagery")
+    page.evaluate("map.setZoom(11, { animate: false })")
+    expect(layer).to_have_css("filter", "none")
+    page.evaluate("map.setZoom(13, { animate: false })")
+    expect(layer).to_have_css("filter", re.compile(
+        r'^contrast\(1\.46\) brightness\(1\.04\) saturate\(1\.35\) url\("#lk-imagery-wb"\)$'))
+    page.evaluate("map.setZoom(16, { animate: false })")
+    expect(layer).to_have_css("filter", re.compile(
+        r'^contrast\(1\.12\) brightness\(1\.02\) saturate\(1\.35\) url\("#lk-imagery-wb"\)$'))
+    page.evaluate("map.setZoom(17, { animate: false })")
+    expect(layer).to_have_css("filter", re.compile(
+        r'^contrast\(1\.18\) brightness\(1\) saturate\(1\.35\) url\("#lk-imagery-wb-deep"\)$'))
+    page.locator('#basemap button[data-layer="map"]').click()       # back to Map,
+    page.locator('#basemap button[data-layer="hybrid"]').click()    # then to Hybrid again: clicking saves it too
+    page.reload()
+    expect(page.locator("#nodelist li[data-id]").first).to_be_visible()
+    expect(page.locator('#basemap button[data-layer="hybrid"]')).to_have_class("on")
+    clean(page)
+
+
 def test_analytics_overview_and_a_node_page(page, demo_url):
     page.goto(demo_url + "/analytics.html#overview")
     expect(page.locator("#kpis")).to_contain_text("Packets heard")

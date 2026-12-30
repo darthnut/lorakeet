@@ -418,6 +418,25 @@ pre.raw .anat-link { display: inline-block; margin-bottom: 6px; font: 600 12px s
 /* dark mode on the OpenStreetMap tiles (prov.js lkTiles): invert, then rotate the hues back */
 .lk-dark-tiles { filter: invert(1) hue-rotate(180deg) brightness(.9) contrast(.85) saturate(.35); }
 
+/* Hybrid's road tiles (prov.js lkTiles): the #lk-thin-roads filter in index.html shaves a fraction of a pixel
+   off every stroke, so the streets sit a little thinner on the imagery */
+.lk-thin-roads { filter: url(#lk-thin-roads); }
+
+/* Esri's imagery (prov.js World_Imagery: Satellite, and the base under Hybrid): the #lk-imagery-wb filter in
+   index.html pulls the blue cast out of the tiles' shadows and lifts the greens, the saturation brings the colour
+   back up, and the contrast and brightness are set per zoom by app.js (--lk-img-contrast and --lk-img-brightness on
+   the map container, which carries .lk-img-tone from z12 up): the tiles are washed out from z12 in. Below z12 they
+   are dark overview greens that contrast would crush, so the filter stays off. From z17 up the tiles switch to a
+   cooler, brighter capture, so the map container also carries .lk-img-deep and the chain ends in
+   #lk-imagery-wb-deep — the same green lift with a steeper blue curve to match. */
+.lk-imagery { filter: none; }
+.lk-img-tone .lk-imagery {
+  filter: contrast(var(--lk-img-contrast)) brightness(var(--lk-img-brightness)) saturate(1.35) url(#lk-imagery-wb);
+}
+.lk-img-tone.lk-img-deep .lk-imagery {
+  filter: contrast(var(--lk-img-contrast)) brightness(var(--lk-img-brightness)) saturate(1.35) url(#lk-imagery-wb-deep);
+}
+
 /* key warning badge (prov.js keyBadge): compromised or shared public key */
 .kf-badge { display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; padding: 0 6px; border-radius: 999px; font-size: 11px; font-weight: 600;
   line-height: 18px; white-space: nowrap; vertical-align: 1px; cursor: help; color: var(--text-primary); border: 1px solid var(--warning); background: color-mix(in srgb, var(--warning) 18%, transparent); }

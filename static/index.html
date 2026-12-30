@@ -34,6 +34,7 @@
           <button data-layer="map" class="on">Map</button>
           <button data-layer="topo">Terrain</button>
           <button data-layer="sat">Satellite</button>
+          <button data-layer="hybrid">Hybrid</button>
         </div>
         <div class="seg" id="proto" hidden title="Which radios to show: this database holds both kinds">
           <button data-p="meshtastic">Meshtastic</button><button data-p="meshcore">MeshCore</button><button data-p="both">Both</button>
@@ -114,6 +115,38 @@
 </main>
 
 <div class="tip" id="tip" hidden></div>
+
+<!-- Hybrid's road tiles (prov.js lkTiles, .lk-thin-roads in app.css): blurring the tile's alpha and steepening it
+     back moves every edge in by a fraction of a pixel, which thins the road strokes — raster tiles can't be redrawn
+     with a lighter line weight. The colours stay the tiles' own; only the alpha is rewritten. Keep the shift to
+     about a tenth of a pixel: the same tiles carry the street-name labels, and their strokes thin with the roads'. -->
+<svg aria-hidden="true" focusable="false" width="0" height="0" style="position:absolute">
+  <filter id="lk-thin-roads" color-interpolation-filters="sRGB">
+    <feGaussianBlur in="SourceAlpha" stdDeviation="0.3" result="soft"/>
+    <feComponentTransfer in="soft" result="mask"><feFuncA type="linear" slope="2.4" intercept="-1.07"/></feComponentTransfer>
+    <feComposite in="SourceGraphic" in2="mask" operator="in"/>
+  </filter>
+  <!-- Colour balance for Esri's imagery (prov.js World_Imagery, .lk-imagery in app.css): the tiles' shadows and
+       trees lean blue and their greens are thin. Curves rather than flat gains move them back where the cast is —
+       green up, blue down, most in the dark and middle tones — and leave white roofs and roads neutral, which a gain
+       on green would tint along with everything else. sRGB, not the default linearRGB, so the exponents act on the
+       values as seen. -->
+  <filter id="lk-imagery-wb" color-interpolation-filters="sRGB">
+    <feComponentTransfer>
+      <feFuncG type="gamma" amplitude="1" exponent="0.90" offset="0"/>
+      <feFuncB type="gamma" amplitude="1" exponent="1.32" offset="0"/>
+    </feComponentTransfer>
+  </filter>
+  <!-- From z17 up the imagery switches to a cooler, brighter capture, and the map container carries .lk-img-deep
+       (app.css) so the chain ends in this balance instead: the same green lift as above, and a steeper blue curve —
+       the tiles lean blue much further there, most in the dark and middle tones. -->
+  <filter id="lk-imagery-wb-deep" color-interpolation-filters="sRGB">
+    <feComponentTransfer>
+      <feFuncG type="gamma" amplitude="1" exponent="0.92" offset="0"/>
+      <feFuncB type="gamma" amplitude="1" exponent="1.80" offset="0"/>
+    </feComponentTransfer>
+  </filter>
+</svg>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="prov.js"></script>

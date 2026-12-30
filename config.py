@@ -63,7 +63,7 @@ DEFAULTS = {
         "center": [],             # [lat, lon] used before any node has shared a position; empty = world view
         "zoom": 10,
         "tiles": "osm",           # "osm": OpenStreetMap standard tiles + OpenTopoMap; "esri": Esri's (their terms
-                                  # apply; the only choice with satellite imagery)
+                                  # apply; the only choice with satellite imagery and the Hybrid basemap)
     },
     "base": {
         "id": "",                 # a node to feature as the base station (e.g. "!1234abcd"); empty = none
@@ -376,7 +376,7 @@ def write_setup(answers):
         "http": '# "off": the dashboard only answers on this computer. "view": also read-only from your local network.',
         "logging": "# Record the recipients of other people's addressed packets (what your radio hears on the air).",
         "alerts": "# Scheduled traceroutes TRANSMIT on the mesh, so they're off unless you turn them on.",
-        "map": '# Map tiles: "osm" (OpenStreetMap + OpenTopoMap) or "esri" (Esri maps and satellite; their terms apply).',
+        "map": '# Map tiles: "osm" (OpenStreetMap + OpenTopoMap) or "esri" (Esri maps, satellite and Hybrid; their terms apply).',
         "station": "# This listening station: a name, and the antenna's position [lat, lon] for the maps.",
         "sync": "# This station sends what it logs to a hub (from a pairing code). Keep the token private.",
     }

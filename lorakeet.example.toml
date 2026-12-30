@@ -73,7 +73,7 @@ center = []
 zoom = 10
 # Map tiles. "osm" (default): OpenStreetMap's standard tiles (dark mode shows the same tiles darkened) and
 # OpenTopoMap terrain, free with attribution for light personal use (OpenStreetMap's tile usage policy applies).
-# "esri": Esri's maps plus satellite imagery; check Esri's terms first.
+# "esri": Esri's maps plus satellite imagery and Hybrid (imagery with roads and place labels); Esri's terms apply.
 tiles = "osm"
 
 [base]

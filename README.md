@@ -313,7 +313,8 @@ logs as before and leaves newer additions alone, with a warning in the log.
   that off). Message contents are only readable on channels you have the key for. Think about this
   before sharing your database or screenshots; the replay's `?anon=1` mode helps.
 - **Maps.** OpenStreetMap and OpenTopoMap tiles by default (their usage policies apply: fine for personal
-  use). `[map] tiles = "esri"` switches to Esri's maps, including satellite imagery, under Esri's terms.
+  use). `[map] tiles = "esri"` switches to Esri's maps, including satellite imagery and a Hybrid basemap
+  (imagery with roads and place labels), under Esri's terms.
 - **Firmware versions.** Per-reception logging parses the firmware's debug log, whose format can change
   between versions. Tested on 2.7.26. **Firmware 2.8** (in alpha) is prepared for but not yet tested on a real
   2.8 radio: it renumbers radios (Lorakeet joins a radio's old and new numbers into one history), radios on
